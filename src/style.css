@@ -1578,6 +1578,12 @@ body.compact { -webkit-touch-callout: none; }
 .compact .linkish, .compact .modal .btn, .compact .settings .btn, .compact .b-ctrl .btn, .compact .b-ctrl .seg button, .compact .b-ctrl button { min-height: 2.7rem; }
 /* toasts rise from the foot on a phone (in the middle they sit on what they talk about) */
 .compact .toasts { padding-top: 0; justify-content: flex-end; padding-bottom: calc(var(--c-foot) + 4.4rem + env(safe-area-inset-bottom)); }
+/* the title on its side: the woodcut headpiece goes and the word shrinks, so the menu shows without scrolling */
+@media (orientation: landscape) {
+  .compact .title .tw-headpiece { display: none; }
+  .compact .title .title-word { font-size: 2.9rem; }
+  .compact .title .title-sheet { top: 0.5rem; transform: none; max-height: calc(100% - 1rem); }
+}
 /* the results (portrait): the card under the corner tools */
 body.compact.portrait .results { padding-top: 3.6rem; }
 /* the Lord pick (portrait): its title under the corner tools */
