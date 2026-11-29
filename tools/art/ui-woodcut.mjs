@@ -4,7 +4,9 @@
 // then run  python tools/art/ui-webp.py  (portraits -> public/ui/*.webp) and  python tools/art/glyph-atlas.py
 // (glyphs -> public/ui/plates.webp + plates.json, the atlas the in-world squad plates sample).
 //   items      tools/art/ui-prompts/item_<base>.txt + the `item:` style line -> art-work/ui/item_<base>.png
-//   node tools/art/ui-woodcut.mjs portrait|glyph|item [ids,comma,separated | prefix] [--force] [--par 3]
+//   emblems    tools/art/ui-prompts/emblem_<faction>.txt + the `emblem:` style line -> art-work/ui/emblem_<faction>.png
+//              (the faction badges of the Lord pick; public/ui/emblem_*.webp, 256)
+//   node tools/art/ui-woodcut.mjs portrait|glyph|item|emblem [ids,comma,separated | prefix] [--force] [--par 3]
 // A reference image is attached when art-work/refs/<kind>/<id>.png exists (character refs for Lords), else
 // art-work/refs/<kind>/_<faction>.png (a style anchor per faction), else none.
 import { spawn } from 'node:child_process';
@@ -15,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const P = join(root, 'tools/art/ui-prompts');
 const args = process.argv.slice(2);
-const kind = args[0] === 'glyph' ? 'glyph' : args[0] === 'item' ? 'item' : 'portrait';
+const kind = args[0] === 'glyph' ? 'glyph' : args[0] === 'item' ? 'item' : args[0] === 'emblem' ? 'emblem' : 'portrait';
 const OUT = join(root, kind === 'glyph' ? 'art-work/glyphs' : 'art-work/ui');
 const REFS = join(root, 'art-work/refs', kind);
 mkdirSync(OUT, { recursive: true });
@@ -26,11 +28,15 @@ const sel = (args.slice(1).find((a) => !a.startsWith('--') && !/^\d+$/.test(a)) 
 const styleFile = readFileSync(join(P, '_style_woodcut.txt'), 'utf8');
 const line = (key) => (styleFile.match(new RegExp(`^${key.replace('.', '\\.')}: (.*)$`, 'm')) ?? [])[1]?.trim() ?? '';
 const glyphs = JSON.parse(readFileSync(join(P, 'glyphs.json'), 'utf8'));
-const pool = kind === 'item' ? readdirSync(P).filter((f) => /^item_.*\.txt$/.test(f)).map((f) => f.slice(0, -4)) : Object.keys(glyphs);
+const pool = kind === 'item' || kind === 'emblem' ? readdirSync(P).filter((f) => new RegExp(`^${kind}_.*\.txt$`).test(f)).map((f) => f.slice(0, -4)) : Object.keys(glyphs);
 const ids = pool.filter((id) => !sel.length || sel.some((s) => id === s || id.startsWith(s))).filter((id) => force || !existsSync(join(OUT, `${id}.png`)));
 
 function prompt(id) {
   if (kind === 'item') return `${readFileSync(join(P, `${id}.txt`), 'utf8').trim()} ${line('item')}`;
+  if (kind === 'emblem') {
+    const f = id.slice('emblem_'.length);
+    return `${readFileSync(join(P, `${id}.txt`), 'utf8').trim()} ${line('emblem').replace(/\{(palette|panel)\}/g, (_, k) => line(`${f}.${k}`))}`;
+  }
   const f = glyphs[id].faction;
   const fill = (s) => s.replace(/\{(palette|panel|disc|glyph|accent)\}/g, (_, k) => line(`${f}.${k}`));
   if (kind === 'glyph') return fill(line('glyph').replace('{subject}', glyphs[id].prompt));

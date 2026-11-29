@@ -1,26 +1,26 @@
-// Faction and Lord pick, one screen: three faction banners (name, blurb, colours, lineup), the
-// chosen faction's identity and mechanics, then its four Lords (one per role: infantry, magic,
-// armour, fliers; FACTIONS[f].lords is in that order) with the phase countdown. Choosing a banner sends {t:'pickFaction'}
-// and can be changed until a Lord is picked; picking a Lord sends {t:'pickLord'}. Picks stay hidden
-// until both players have chosen; the reveal (yours vs theirs) plays as the match moves into round 1.
+// Faction and Lord pick, one screen, kept light (the same layout is the basis of the mobile one): the title, a row of
+// three faction emblems, then the chosen faction's four Lords (one per role: infantry, magic, armour, fliers;
+// FACTIONS[f].lords is in that order) as a column of small square portraits beside ONE large square, the Lord in view:
+// the portrait, who they are, their passive and their ability, and the button that picks them. Choosing an emblem
+// sends {t:'pickFaction'} and can be changed until a Lord is picked; picking a Lord sends {t:'pickLord'}. Picks stay
+// hidden until both players have chosen; the reveal (yours vs theirs) plays as the match moves into round 1.
 //
-// The Lords are the picture: each card is the portrait over a name plate (title, role, name, counter
-// line). What a Lord does (passive, ability, signature units, stats) is ONE sheet under the row, for
-// the Lord in view: the card under the mouse or with keyboard focus, or the one tapped. A mouse click
-// or Enter on a card picks it; a tap only brings it into view, and the sheet's button picks.
+// The Lord in view is the square under the mouse or with keyboard focus, or the one tapped. A mouse click or Enter on
+// a square picks it; a tap only brings it into view, and the big square's button picks.
 import type { FactionId, LordId, UnitType } from '../sim/types.ts';
 import type { RoomView } from '../net/protocol.ts';
 import { LORDS, LORD_ROLE, LORD_ROLE_NAME } from '../sim/data/lords.ts';
-import { UNITS } from '../sim/data/units.ts';
 import { FACTIONS, FACTION_IDS, factionOfLord } from '../sim/data/factions.ts';
 import { unitSkills } from '../sim/data/skills.ts';
 import { sound } from '../audio.ts';
 import { playLordLine } from '../audio/voice.ts';
 import { $, el, esc, secsLeft, store } from './dom.ts';
 import { icon } from './icons.ts';
-import { classLine, crest, LORD_HUE } from './units.ts';
+import { LORD_HUE } from './units.ts';
 import { art } from './art.ts';
-import { soldierStats, WEAPON_LABEL } from './gamedata.ts';
+
+/** A faction's emblem when its art (public/ui/emblem_<faction>.webp) has not loaded: a plain glyph. */
+const EMBLEM_GLYPH: Record<FactionId, string> = { kingdom: 'crown', ashen: 'skull', caliphate: 'star' };
 
 export function lordPortrait(id: LordId, cls = ''): string {
   const L = LORDS[id];
@@ -62,8 +62,8 @@ export function factionAccent(f: FactionId): [string, string] {
   return f === 'kingdom' ? [c[1], c[0]] : f === 'ashen' ? [c[0], c[2]] : [c[2], c[1]];
 }
 
-const FOOT = 'Both players may pick the same faction and Lord. Picks are revealed together.';
-const FOOT_TIMED = ' If the timer runs out, a Lord is chosen for you.';
+const FOOT = 'Picks are revealed together.';
+const FOOT_TIMED = ' If time runs out, a Lord is chosen for you.';
 /**
  * A press this soon after the screen appears was meant for the screen before it: in vs-AI the lobby's
  * "Begin the war" sits where the Lord cards land, and the auto-start swaps the screen under the
@@ -97,14 +97,14 @@ export class LordPickScreen {
     this.pickFaction = pickFaction;
     this.pick = pick;
     this.root = el(`<div class="screen lordpick">
-      <header class="lp-head"><small class="eyebrow">Choose your banner and your Lord</small><h2>Who leads your host?</h2>
-        <div class="lp-timer hidden">${icon('timer')}<b>30</b></div></header>
+      <header class="lp-head"><h2>Choose your Lord</h2><div class="lp-timer hidden">${icon('timer')}<b>30</b></div></header>
       <div class="lp-factions" role="radiogroup" aria-label="Faction">${FACTION_IDS.map((f) => this.banner(f)).join('')}</div>
-      <div class="lp-ident"></div>
-      <div class="lp-cards"><div class="lp-row"></div></div>
-      <section class="lp-detail parch" aria-label="The Lord in view"><div class="ld-stack"></div>
-        <button class="btn primary lp-go" type="button"></button></section>
-      <p class="lp-foot muted">${spectator ? 'The commanders are choosing their factions and Lords…' : FOOT}</p>
+      <div class="lp-body"><div class="lp-pane">
+        <div class="lp-row" role="group" aria-label="Lords"></div>
+        <section class="lp-detail" aria-label="The Lord in view"><div class="ld-stack"></div>
+          <button class="btn primary lp-go" type="button"></button></section>
+      </div></div>
+      <p class="lp-foot muted">${spectator ? 'The commanders are choosing…' : FOOT}</p>
     </div>`);
     this.spectator = spectator;
     this.timer = $(this.root, '.lp-timer b');
@@ -132,12 +132,13 @@ export class LordPickScreen {
     cards.addEventListener('pointerdown', (e) => { touch = e.pointerType !== 'mouse'; });
     cards.addEventListener('keydown', (e) => {
       touch = false;
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      const fwd = e.key === 'ArrowDown' || e.key === 'ArrowRight', back = e.key === 'ArrowUp' || e.key === 'ArrowLeft';
+      if (!fwd && !back) return;
       const all = [...cards.querySelectorAll<HTMLElement>('.lcard')];
       const i = all.indexOf(document.activeElement as HTMLElement);
       if (i < 0) return;
       e.preventDefault();
-      all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]!.focus();
+      all[(i + (fwd ? 1 : all.length - 1)) % all.length]!.focus();
     });
     cards.addEventListener('click', (e) => {
       const c = cardOf(e);
@@ -190,15 +191,13 @@ export class LordPickScreen {
     go.innerHTML = this.picked ? `${icon('ready')}<span>${esc(LORDS[id].name)} leads</span>` : `<small>Lead with</small><span>${esc(LORDS[id].name)}</span>`;
   }
 
+  /** A faction: its emblem and its name (its one-line blurb on hover). */
   private banner(f: FactionId): string {
     const F = FACTIONS[f];
-    const show = F.units.slice(0, 7);
-    return `<button class="fcard" data-faction="${f}" role="radio" aria-checked="false" style="--f1:${F.colors[0]};--f2:${F.colors[1]};--f3:${F.colors[2]}">
-      <i class="fc-band"></i>
+    const img = art(`emblem_${f}`);
+    return `<button class="fcard" data-faction="${f}" role="radio" aria-checked="false" data-tip="${esc(F.blurb)}" style="--f1:${F.colors[0]};--f2:${F.colors[1]};--f3:${F.colors[2]}">
+      <span class="fc-emb${img ? ' art' : ''}"${img ? ` style="--img:url(${img})"` : ''}>${img ? '' : icon(EMBLEM_GLYPH[f])}</span>
       <b>${esc(F.name)}</b>
-      <small>${esc(F.blurb)}</small>
-      <span class="fc-line">${show.map((u) => `<i data-tip="${esc(UNITS[u].name)}">${crest(u, null, 'sm')}</i>`).join('')}${F.units.length > show.length ? `<em>+${F.units.length - show.length}</em>` : ''}</span>
-      <span class="fc-n">${F.lords.length} Lord${F.lords.length === 1 ? '' : 's'} · ${F.units.length} unit types</span>
     </button>`;
   }
 
@@ -212,11 +211,7 @@ export class LordPickScreen {
       b.classList.toggle('on', on);
       b.setAttribute('aria-checked', String(on));
     });
-    const mech = factionMechanics(f);
-    $(this.root, '.lp-ident').innerHTML = `<p><b>${esc(F.short)}.</b> ${esc(F.identity)}</p>
-      <div class="lp-mech">${mech.map((m) => `<span class="tg ${m.tone}" data-tip="${esc(m.units.length ? `${m.units.map((u) => UNITS[u].name).join(', ')}: ${m.text}` : m.text)}">${esc(m.name)}</span>`).join('')}</div>`;
     const cards = $(this.root, '.lp-row');
-    cards.style.setProperty('--n', String(F.lords.length));
     cards.innerHTML = F.lords.map((id) => this.card(id)).join('');
     $(this.root, '.ld-stack').innerHTML = F.lords.map((id) => this.sheet(id)).join('');
     if (this.picked) cards.querySelector(`.lcard[data-lord="${this.picked}"]`)?.classList.add('chosen');
@@ -227,29 +222,26 @@ export class LordPickScreen {
     }
   }
 
-  /** A Lord's card: the portrait, and a plate with who this is and where they stand on the counter wheel. */
+  /** A Lord in the column: a small square portrait (who it is on hover; the big square says the rest). */
   private card(id: LordId): string {
     const L = LORDS[id];
-    return `<button class="lcard" type="button" data-lord="${id}" aria-describedby="ld-${id}" style="--hue:${LORD_HUE[id]}">
+    return `<button class="lcard" type="button" data-lord="${id}" aria-label="${esc(`${L.title} ${L.name}`)}" aria-describedby="ld-${id}" data-tip="${esc(`${L.title} ${L.name}`)}" style="--hue:${LORD_HUE[id]}">
       ${lordPortrait(id)}
-      <div class="lc-name"><small>${esc(L.title)}</small><b>${esc(L.name)}</b>
-      ${classLine('lord', id)}</div>
       <div class="lc-seal">${icon('ready')}<span>Chosen</span></div>
     </button>`;
   }
 
-  /** A Lord's sheet: what they do. A faction's sheets share one cell, so the sheet keeps its height as the Lord in view changes. */
+  /**
+   * The big square for a Lord: the portrait, and over its foot who they are, their passive and their ability. A
+   * faction's four squares share one cell, so nothing moves as the Lord in view changes.
+   */
   private sheet(id: LordId): string {
     const L = LORDS[id];
-    const s = soldierStats('lord', 1, id);
     return `<article class="ld" id="ld-${id}" data-lord="${id}" style="--hue:${LORD_HUE[id]}">
-      <div class="ld-id"><small>${esc(L.title)} <i class="lc-role">${esc(LORD_ROLE_NAME[LORD_ROLE[id]])}</i></small><b>${esc(L.name)}</b>
-        <span class="lc-wpn">${icon(L.weapon)}${WEAPON_LABEL[L.weapon]}</span>
-        <div class="lc-stats"><span data-tip="Life">${icon('heart')}${s.hp}</span><span data-tip="Damage per second">${icon('sword')}${s.dps.toFixed(0)}</span><span data-tip="Armor">${icon('shield')}${s.armor}%</span><span data-tip="Range">${icon('bow')}${s.range >= 400 ? (s.range / 100).toFixed(0) + 'm' : 'melee'}</span></div></div>
-      <div class="ld-text">
-        <div class="lc-block"><small>Passive</small><p>${esc(L.passive)}</p></div>
-        <div class="lc-block abil"><small>${icon('lightning')}${esc(L.abilityName)}</small><p>${esc(L.abilityText)}</p></div></div>
-      <div class="lc-sig"><small>Signature units</small><div>${L.signature.map((u) => `<span class="uchip">${crest(u, null, 'sm')}${esc(UNITS[u].name)}</span>`).join('')}</div></div>
+      ${lordPortrait(id, 'full')}
+      <div class="ld-info"><small>${esc(L.title)} · ${esc(LORD_ROLE_NAME[LORD_ROLE[id]])}</small><b>${esc(L.name)}</b>
+        <p class="ld-pas">${esc(L.passive)}</p>
+        <p class="ld-abil">${icon('lightning')}<span><b>${esc(L.abilityName)}</b> ${esc(L.abilityText)}</span></p></div>
     </article>`;
   }
 

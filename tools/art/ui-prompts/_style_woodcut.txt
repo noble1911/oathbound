@@ -8,6 +8,8 @@ glyph: A single bold battlefield map icon. {subject} The figure is drawn LARGE: 
 
 item: Style: hand-carved woodcut print matching the game's woodcut unit portraits: bold black carved lines and hatching, printed in a strict limited palette of cream, steel grey and one muted ochre-brown only, colours slightly off-register. The object is large, drawn with few big shapes and a strong silhouette that reads at 40 pixels. Background: one flat very dark slate-charcoal panel, no pattern, no scenery, no border, no cream paper margin. No text, no letters. Square. Hand-made look, not a smooth AI digital painting.
 
+emblem: Style: a heraldic faction badge cut as a woodcut stamp, matching the game's woodcut portraits: bold black carved lines, a strict limited palette of {palette} only (plus the black line block), colours slightly off-register. One iconic emblem, centred, filling about 80% of the square with an even margin, built from a few large bold shapes that read instantly at 48 pixels; no thin detail. Background: one perfectly flat {panel} panel, no pattern, no scenery, no border, no frame. No text, no letters. Square. Hand-made look, not a smooth AI digital painting.
+
 kingdom.palette: ultramarine blue, cream and steel grey
 kingdom.panel: ultramarine blue
 kingdom.disc: ultramarine blue

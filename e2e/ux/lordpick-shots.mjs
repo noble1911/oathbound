@@ -1,8 +1,9 @@
 // Lord pick at every supported size: each faction with and without the tutorial's coach, measured and shot.
-// The Lords are the picture, so the checks are on the portraits: at least 40% of the card's height, at least
-// 220 px tall (at 1024x768 and everywhere else), at least 180 px and three fifths of it clear of the caption
-// band, and never a sliver (no wider than 1.25x its height, no taller than 1.45x its width). Nothing may clip or leave the screen; the timer, the three banners, the
-// Lord's sheet and the footer stay visible; the coach sits clear of the cards and the sheet.
+// The layout: the title, three faction emblems, then the faction's four Lords as a column of small squares beside one
+// large square (the Lord in view). Checked: every portrait square with its art; the column as tall as the big square
+// and to its left; the big square at least 40% of the screen's height (and 300 px); the emblems above it all. Nothing
+// may clip or leave the screen; the timer, the emblems, the big square and the footer stay visible; the coach sits
+// clear of the squares and the heading.
 //   BASE=http://127.0.0.1:5191/ node e2e/ux/lordpick-shots.mjs
 //   OUT=docs/reviews/shots-2026-11-17/lordpick-redesign   (jpg; default e2e/shots)
 import { launch, sleep, waitFor } from '../qa/lib.mjs';
@@ -17,14 +18,14 @@ fs.mkdirSync(OUT, { recursive: true });
 const errors = [];
 let fails = 0;
 
-/** the least a portrait may be tall on a screen this high (220 px at 768, a fifth of anything taller than 1100) */
-const minPortrait = (H) => Math.max(220, Math.round(H * 0.2));
+/** the least the big square may be on a screen this high */
+const minSquare = (H) => Math.max(300, Math.round(H * 0.4));
 
 const measure = (p) => p.evaluate(() => {
   const box = (n) => { const r = n.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }; };
   const one = (s) => { const n = document.querySelector(s); return n && getComputedStyle(n).display !== 'none' ? box(n) : null; };
   const out = { problems: [] };
-  out.cards = [...document.querySelectorAll('.lcard')].map((c) => ({ lord: c.dataset.lord, card: box(c), port: box(c.querySelector('.lport')), art: c.querySelector('.lport').classList.contains('art'), plate: box(c.querySelector('.lc-name')) }));
+  out.cards = [...document.querySelectorAll('.lcard')].map((c) => ({ lord: c.dataset.lord, card: box(c), port: box(c.querySelector('.lport')), art: c.querySelector('.lport').classList.contains('art') }));
   out.head = one('.lp-head h2'); out.timer = one('.lp-timer'); out.foot = one('.lp-foot'); out.detail = one('.lp-detail'); out.go = one('.lp-go'); out.coach = one('.coach.on'); out.row = one('.lp-row');
   out.banners = [...document.querySelectorAll('.fcard')].map(box);
   out.shown = document.querySelector('.ld.on')?.dataset.lord ?? null;
@@ -48,6 +49,7 @@ const measure = (p) => p.evaluate(() => {
   if (document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1) out.problems.push('PAGE SCROLL');
   return out;
 });
+const innerAspect = (W, H) => W <= H;
 const hit = (a, b) => !!a && !!b && Math.min(a.r, b.r) - Math.max(a.x, b.x) > 2 && Math.min(a.b, b.b) - Math.max(a.y, b.y) > 2;
 
 for (const [W, H] of SIZES) {
@@ -66,24 +68,18 @@ for (const [W, H] of SIZES) {
   const shot = (p, name) => p.screenshot({ path: path.join(OUT, `${W}x${H}-${name}.jpg`), type: 'jpeg', quality: 88 });
   /** the layout checks every state shares */
   const layout = (m, tag, { coach, timer }) => {
-    const floor = minPortrait(H);
-    const ports = m.cards.map((c) => `${c.port.w}x${c.port.h}/${c.card.h}`);
+    const sq = (b) => Math.abs(b.w - b.h) <= 2;
     check(m.cards.length === 4 && m.cards.every((c) => c.art), `${tag}: four Lords, each with its portrait art`);
-    check(m.cards.every((c) => c.port.h >= 0.4 * c.card.h), `${tag}: portrait at least 40% of its card (${ports.join(' ')})`);
-    check(m.cards.every((c) => c.port.h >= floor), `${tag}: portrait at least ${floor}px tall (${m.cards.map((c) => c.port.h).join(' ')})`);
-    check(m.cards.every((c) => c.port.w <= c.port.h * 1.25 && c.port.h <= c.port.w * 1.45), `${tag}: portrait is no sliver (at most 1.25x as wide as tall, 1.45x as tall as wide)`);
-    // the caption band is inked over the foot of the portrait: the portrait clear of it (face and shoulders) is at least
-    // 180 px and three fifths of the portrait
-    const clear = m.cards.map((c) => Math.min(c.port.b, c.plate.y) - c.port.y);
-    check(m.cards.every((c) => c.plate.h > 30 && c.plate.b <= c.card.b + 1 && c.plate.x >= c.card.x - 1 && c.plate.r <= c.card.r + 1), `${tag}: name plate inside the card`);
-    check(m.cards.every((c, i) => clear[i] >= 180 && clear[i] >= 0.6 * c.port.h), `${tag}: portrait clear of the name plate (${clear.join(' ')} of ${m.cards.map((c) => c.port.h).join(' ')})`);
-    check(m.cards.every((c) => c.card.b <= m.detail.y + 8 && c.card.y >= m.banners[0].b), `${tag}: cards between the banners and the sheet (${m.cards[0].card.y}..${m.cards[0].card.b}, sheet at ${m.detail.y})`);
+    check(m.cards.every((c) => sq(c.card)), `${tag}: the Lords are squares (${m.cards.map((c) => `${c.card.w}x${c.card.h}`).join(' ')})`);
+    check(!!m.detail && sq(m.detail) && m.detail.h >= minSquare(H), `${tag}: the big square, at least ${minSquare(H)} px (${m.detail?.w}x${m.detail?.h})`);
+    const col = m.cards.length ? m.cards[m.cards.length - 1].card.b - m.cards[0].card.y : 0;
+    const tall = innerAspect(W, H);
+    if (!tall) check(Math.abs(col - m.detail.h) <= 4 && m.cards.every((c) => c.card.r <= m.detail.x), `${tag}: the column of Lords as tall as the big square, to its left (${col} / ${m.detail.h})`);
+    check(m.banners.length === 3 && m.banners.every((b) => b.h > 30 && b.y >= 0 && b.b <= m.detail.y && b.b <= m.cards[0].card.y), `${tag}: three faction emblems above the Lords`);
     check(m.problems.length === 0, `${tag}: nothing clipped or off screen ${JSON.stringify(m.problems.slice(0, 6))}`);
-    check(m.banners.length === 3 && m.banners.every((b) => b.h > 30 && b.y >= 0 && b.b <= H), `${tag}: three faction banners visible`);
-    check(!!m.detail && m.detail.h > 40 && m.detail.b <= H && m.detail.y >= m.row.b - 6, `${tag}: the Lord's sheet under the row, on screen`);
-    check(!!m.shown && m.on.join() === m.shown, `${tag}: one Lord in view, card and sheet agree (${m.shown})`);
+    check(!!m.shown && m.on.join() === m.shown, `${tag}: one Lord in view, square and description agree (${m.shown})`);
     if (timer) check(!!m.timer && m.timer.w > 10 && m.timer.y >= 0 && !m.cards.some((c) => hit(m.timer, c.card)), `${tag}: timer visible`);
-    if (coach) check(!!m.coach && m.coach.b <= H && !m.cards.some((c) => hit(m.coach, c.card)) && !hit(m.coach, m.detail) && !hit(m.coach, m.head), `${tag}: coach on screen, clear of the cards, the sheet and the heading`);
+    if (coach) check(!!m.coach && m.coach.b <= H && !m.cards.some((c) => hit(m.coach, c.card)) && !hit(m.coach, m.head), `${tag}: coach on screen, clear of the Lords and the heading`);
     else check(!!m.foot && m.foot.h > 8 && m.foot.b <= H && !hit(m.foot, m.detail), `${tag}: footer line visible`);
   };
   try {
@@ -105,14 +101,14 @@ for (const [W, H] of SIZES) {
       await p.hover(`.lcard[data-lord="${c.lord}"]`);
       await sleep(150);
       const m = await measure(p);
-      seen.push(m.shown === c.lord && Math.abs(m.detail.h - before.detail.h) <= 1 && Math.abs(m.cards[0].port.h - before.cards[0].port.h) <= 1 && m.problems.length === 0);
+      seen.push(m.shown === c.lord && Math.abs(m.detail.h - before.detail.h) <= 1 && Math.abs(m.cards[0].card.h - before.cards[0].card.h) <= 1 && m.problems.length === 0);
     }
     check(seen.every(Boolean) && !(await p.$('.lordpick.has-pick')), `hover shows each Lord's sheet, same size, nothing picked ${JSON.stringify(seen)}`);
     await shot(p, 'pick-caliphate-hover-last');
     // keyboard: focus shows, arrows move, Enter picks
     await p.mouse.move(2, H - 2);
     await p.focus('.lcard:nth-child(1)');
-    await p.keyboard.press('ArrowRight');
+    await p.keyboard.press('ArrowDown');
     await sleep(150);
     let m = await measure(p);
     check(m.shown === m.cards[1].lord, `keyboard: arrow key moves to the second Lord and shows the sheet (${m.shown})`);
