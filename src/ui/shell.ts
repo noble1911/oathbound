@@ -73,7 +73,7 @@ export class Shell {
         <label class="ck"><input type="checkbox" class="saver-ck"><span>Battery saver (30 fps, lowest quality, no idle motion)</span></label>
         <label class="ck"><input type="checkbox" class="fs-ck"><span>Full screen <kbd>F</kbd></span></label>
         <h4>Game</h4>
-        <div class="set-row"><span>Placement grid <kbd>G</kbd></span><span class="seg snap">${[1, 0].map((v) => `<button data-snap="${v}">${v ? 'Lines on' : 'Lines off'}</button>`).join('')}</span></div>
+        <div class="set-row"><span>Deploy grid lines</span><span class="seg snap">${[1, 0].map((v) => `<button data-snap="${v}">${v ? 'Lines on' : 'Lines off'}</button>`).join('')}</span></div>
         <div class="set-acts">
           <button class="btn rules-set">${icon('tome')}<span>How to play</span><kbd>F1</kbd></button>
           <button class="btn danger leave-set">${icon('flag')}<span>Leave match</span></button>

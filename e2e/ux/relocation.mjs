@@ -138,12 +138,6 @@ try {
     q1 = (await me()).squads.find((q) => q.id === q0.id);
     check(q1.formation === f0 && q1.pos.join() === q0.pos.join(), 'Undo sets it back');
   }
-  // Mirror leaves the locked squads where they are
-  await p.click('.ptools .pt-mirror');
-  await sleep(700);
-  const mir = await me();
-  check(locked.every((q) => mir.squads.find((x) => x.id === q.id).pos.join() === q.pos.join()), 'Mirror leaves locked squads in place');
-  await undo();
   await clearToasts();
   await p.keyboard.press('Escape');
 

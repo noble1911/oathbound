@@ -19,7 +19,7 @@ import { playLordLine } from '../audio/voice.ts';
 import type { Backend } from './backend.ts';
 import type { SceneAdapter, SquadVisual } from './scene-adapter.ts';
 import { $, el, esc, hideTip, num, showTipAt, store, tip, toast } from './dom.ts';
-import { icon } from './icons.ts';
+import { icon, type IconName } from './icons.ts';
 import { deadSummary, equipRefusal, itemIcon, itemTooltip, itemTooltipPair, slotLockText } from './items.ts';
 import { classIcon, crest, deployChip, squadTooltip, statBlock, countersBlock, sheetStats, skillChips, skillTooltip, tagIcons, unitTooltip } from './units.ts';
 import { squadSheet } from '../sim/sheet.ts';
@@ -28,9 +28,9 @@ import { squadSkills } from '../sim/data/skills.ts';
 import { deployRefusal, effectiveStats, levelGainText, rarityRank, SHOP_KEYS, SLOT_LABEL, SLOTS, slotOpen, soldierStats, unitName, allItems } from './gamedata.ts';
 import { niceError, TopBar } from './hud.ts';
 import { DraftModal, LootModal, draftKey } from './loot.ts';
-import { frontLine, groupPlace, itemsKey, marchFoes, marchOf, mirrorPlace, planMoves, settle, snapPos, syncBySpeed, type March, type MarchFoe, type Placed } from './timing.ts';
+import { frontLine, groupPlace, itemsKey, marchFoes, marchOf, planMoves, snapPos, syncBySpeed, type March, type MarchFoe, type Placed } from './timing.ts';
 import type { TagBadge, TimingSpec } from './scene-adapter.ts';
-import { dragRefusal, ghostMark, GHOST_MARK_TEXT, lockedText, lockState, mirrorable, pinnedIn, relocCount, relocSource, targetsRefusal, type RelocMe } from './relocation.ts';
+import { dragRefusal, ghostMark, GHOST_MARK_TEXT, lockedText, lockState, pinnedIn, relocCount, relocSource, targetsRefusal, type RelocMe } from './relocation.ts';
 import { canForm, DEFAULT_FORMATION, FORMATIONS, FORMATION_FREE, FORMATION_ICON, FORMATION_KEY, FORMATION_LABEL, formationIntent, formationLine, formationOf, formationTip, ghostFormationText, groupTarget, marked, otherFormation, withFormation } from './formation.ts';
 import { followable, ghostStanceText, leadName, sameStance, shownStance, stanceIntent, stanceLeash, stanceLine, stanceMarker, stanceTip, STANCE_ICON, STANCE_KINDS, STANCE_LABEL } from './stance.ts';
 
@@ -68,6 +68,10 @@ function bestRarity(sq: Squad): SquadVisual['rarity'] {
 export function visual(sq: Squad, lord: LordId | null): SquadVisual {
   return { id: sq.id, type: sq.type, lord: sq.type === 'lord' ? lord : null, owner: sq.owner, pos: sq.pos, formation: formationOf(sq), level: sq.level, size: squadSize(sq), rarity: bestRarity(sq) };
 }
+
+type RailAct = 'undo' | 'routes' | 'all' | 'next' | 'camera' | 'form' | 'level' | 'sync' | 'sell' | 'deselect' | 'cancel';
+/** One button of the actions rail. `key`: the shortcut shown on it; `on`: a toggle's state. */
+interface RailItem { act: RailAct; icon: IconName; label: string; key?: string; tip: string; disabled?: boolean; on?: boolean }
 
 export class PlanningScreen {
   readonly root: HTMLElement;
@@ -143,13 +147,8 @@ export class PlanningScreen {
       </div>
       <div class="notices"></div>
       <aside class="sqpanel panel"></aside>
-      <div class="ptools" role="toolbar" aria-label="Formation">
-        <button class="btn pt pt-undo" disabled>${icon('undo')}<small>Undo</small></button>
-        <button class="btn pt pt-mirror" data-tip="Mirror your formation left to right">${icon('mirror')}<small>Mirror</small></button>
-        <button class="btn pt pt-sync">${icon('sync')}<small>Sync</small></button>
-        <button class="btn pt pt-timing" aria-pressed="false" data-tip="March routes: every squad's path, with the seconds to the river and to where the enemy's front stood last round [T]. The seconds under each plate are always on.">${icon('route')}<small>Routes</small></button>
-        <button class="btn pt pt-snap" aria-pressed="false">${icon('grid')}<small>Grid</small></button>
-      </div>
+      <div class="ptools" role="toolbar" aria-label="Actions"></div>
+      <div class="camkeys" aria-hidden="true"><kbd>Q</kbd><kbd>E</kbd> turn · <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> pan · wheel zoom · <kbd>Home</kbd> reset</div>
       <aside class="stash"><button class="icon stash-tab" aria-expanded="false" data-tip="Stash: the items you hold [B]">${icon('bag')}<em class="badge"></em></button><div class="stash-fly panel"><header>${icon('bag')}<b>Stash</b><small></small><button class="icon close stash-x" data-tip="Close [B]">${icon('close')}</button></header><div class="stash-grid"></div><p class="stash-hint">Drag items onto a squad or its slots. Drag here to unequip.</p></div></aside>
       <div class="bottom">
         <div class="deploy-badge" data-tip="Deploy points left this round. A 100-gold squad costs 1, a 150 to 300-gold squad 2, a 400-gold one 3. Levelling up and equipping are unlimited."><small>Deploys left</small><b>4</b><span>of 4 this round</span></div>
@@ -168,11 +167,11 @@ export class PlanningScreen {
     $(this.stash, '.stash-tab').addEventListener('click', () => (sound.click(), this.openStash(!this.stashOpen())));
     $(this.stash, '.stash-x').addEventListener('click', () => (sound.click(), this.openStash(false)));
     this.tools = $(this.root, '.ptools');
-    $(this.tools, '.pt-undo').addEventListener('click', () => this.undo());
-    $(this.tools, '.pt-mirror').addEventListener('click', () => this.mirror());
-    $(this.tools, '.pt-sync').addEventListener('click', () => this.syncSpeed());
-    $(this.tools, '.pt-timing').addEventListener('click', () => this.toggleRoutes());
-    $(this.tools, '.pt-snap').addEventListener('click', () => this.toggleGrid());
+    // the actions rail: one delegated listener (its buttons are rebuilt as the context changes)
+    this.tools.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+      if (btn && !btn.disabled) this.act(btn.dataset.act as RailAct);
+    });
     this.readyBox = $(this.root, '.ready-box');
     this.notices = $(this.root, '.notices');
     this.hint = $(this.root, '.phint');
@@ -896,10 +895,12 @@ export class PlanningScreen {
       const refund = sellRefund(sq, this.round);
       toast(`Sell ${UNITS[sq.type as UnitType].name} for ${refund ? `+${refund} gold` : 'no refund'}? Press Del again or click Confirm.`, 'info', 3600);
       this.renderPanel();
+      this.renderTools();
       setTimeout(() => {
         if (this.sellArmed && this.sellArmed.until <= performance.now()) {
           this.sellArmed = null;
           this.renderPanel();
+          this.renderTools();
         }
       }, 4050);
       return;
@@ -1002,7 +1003,7 @@ export class PlanningScreen {
   /** The formation section of one squad's panel: the control and what it does in the coming battle. */
   private formBlock(sq: Squad): string {
     const f = formationOf(this.shownSquad(sq.id) ?? sq);
-    return `<div class="sp-sec stc fm"><small data-tip="${esc(`For the next battle. ${FORMATION_FREE}.`)}">Formation</small>${this.formSeg(f, !!this.me?.ready, 'Formation')}<p class="stc-line">${icon(FORMATION_ICON[f])}<span>${esc(formationLine(f))}</span></p></div>`;
+    return `<div class="sp-sec stc fm"><small data-tip="${esc(`For the next battle. ${FORMATION_FREE}.`)}">Formation <kbd>${FORMATION_KEY}</kbd></small>${this.formSeg(f, !!this.me?.ready, 'Formation')}<p class="stc-line">${icon(FORMATION_ICON[f])}<span>${esc(formationLine(f))}</span></p></div>`;
   }
 
   private bindFormSeg(ids: number[]): void {
@@ -1089,6 +1090,7 @@ export class PlanningScreen {
       d.formation = otherFormation(d.formation);
       sound.click();
       this.preview();
+      this.renderTools();
       return;
     }
     if (d || !this.me || !this.sel.size) return;
@@ -1151,15 +1153,6 @@ export class PlanningScreen {
   /** Are the deploy grid's tile lines drawn? (Squads always stand on the grid and their tiles are always shown.) */
   private gridLines(): boolean {
     return store.get('plan.gridLines') !== '0';
-  }
-
-  private toggleGrid(): void {
-    const on = !this.gridLines();
-    store.set('plan.gridLines', on ? '1' : '0');
-    sound.click();
-    toast(on ? 'Grid lines on' : 'Grid lines off: squads still land on the grid', 'info', 1300);
-    this.scene.setGridLines(on);
-    this.renderTools();
   }
 
   private toggleRoutes(): void {
@@ -1263,35 +1256,6 @@ export class PlanningScreen {
   }
 
   /**
-   * Mirror the army left-right inside the zone: what may move (the Lord, this round's squads and relocated ones).
-   * Squads locked in place stay where they are, and the mirrored ones settle around them.
-   */
-  private mirror(): void {
-    const me = this.me;
-    if (!me || me.ready) return;
-    if (this.drag) this.endDrag();
-    const shown = this.squadsShown();
-    if (!shown.length) return;
-    const rm = this.relocMe()!;
-    const free = mirrorable(rm, this.round);
-    const stay = shown.length - free.length;
-    if (stay && !free.some((q) => q.type !== 'lord')) return this.refuse(`Nothing to mirror: your squads from earlier rounds are locked in place. Take Muster instead of a unit unlock to relocate up to ${MUSTER_MOVES}.`);
-    let out = mirrorPlace(free, this.seat);
-    if (stay) {
-      const ids = new Set(free.map((q) => q.id));
-      const fwd = this.seat === 0 ? 1 : -1;
-      const order = [...free].sort((p, q) => (q.pos[1] - p.pos[1]) * fwd || p.id - q.id);
-      const settled = settle(order, out, shown.filter((q) => !ids.has(q.id)), this.seat);
-      if (!settled) return this.refuse('No room to mirror around the locked squads');
-      out = settled;
-    }
-    if (this.moveSquads(out, 'mirror formation')) {
-      sound.drop();
-      toast(stay ? `Mirrored ${free.length} squad${free.length === 1 ? '' : 's'}; ${stay} locked in place stay${stay === 1 ? 's' : ''}` : 'Formation mirrored', 'info', stay ? 2200 : 1200);
-    }
-  }
-
-  /**
    * Sync by speed: the selected melee squads (all of them when fewer than two are selected) are staggered
    * in depth so they reach the river together, the slowest at the front edge.
    */
@@ -1328,7 +1292,11 @@ export class PlanningScreen {
     this.select(null, false, group.map((q) => q.id));
   }
 
-  /** The formation bar: undo, mirror, sync, timing routes, grid lines. */
+  /**
+   * The actions rail (left): what can be done right now, each with its key, so no shortcut is hidden. Nothing
+   * selected: undo, routes, select all, next squad, camera. A selection: its formation, level-up and sell (one squad),
+   * sync (two or more melee), deselect, undo (at most five, so the rail clears the Deploys badge at 1024 x 768). Placing a unit: its formation and cancel.
+   */
   private renderTools(): void {
     const me = this.me;
     const bar = this.tools;
@@ -1336,26 +1304,92 @@ export class PlanningScreen {
       bar.classList.add('hidden');
       return;
     }
-    const snap = this.gridLines();
-    const locked = me.squads.some((q) => squadLocked(q, this.round));
-    const key = [this.undos.length, this.undos[this.undos.length - 1]?.label, me.ready, this.routesOn, snap, this.sel.size, locked].join('|');
-    if (bar.dataset.key === key) return;
-    bar.dataset.key = key;
+    bar.classList.remove('hidden');
+    const items = this.railItems(me);
+    const html = items.map((it) => `<button class="btn pt pt-${it.act}${it.on ? ' on' : ''}" data-act="${it.act}" ${it.disabled ? 'disabled' : ''} ${it.on !== undefined ? `aria-pressed="${it.on}"` : ''} data-tip="${esc(it.tip)}">${icon(it.icon)}<small>${esc(it.label)}</small>${it.key ? `<kbd>${it.key}</kbd>` : ''}</button>`).join('');
+    if (bar.dataset.key === html) return;
+    bar.dataset.key = html;
+    bar.innerHTML = html;
+    this.root.querySelector('.camkeys')?.classList.toggle('hidden', this.round > 3);
+  }
+
+  private railItems(me: PlayerView['you'] & object): RailItem[] {
+    const ready = me.ready;
+    const busy = ready ? ' You are Ready: un-ready to make changes.' : '';
     const last = this.undos[this.undos.length - 1];
-    const b = (sel: string) => $<HTMLButtonElement>(bar, sel);
-    b('.pt-undo').disabled = !last || me.ready;
-    b('.pt-undo').dataset.tip = last ? `Undo: ${last.label} [Ctrl+Z]` : 'Undo the last move, formation, deploy or equip of this round [Ctrl+Z]';
-    b('.pt-mirror').disabled = me.ready;
-    b('.pt-mirror').dataset.tip = locked
-      ? "Mirror left to right what may move: the Lord, this round's squads and relocated ones. Squads locked in place stay."
-      : 'Mirror your whole formation left to right';
-    b('.pt-sync').disabled = me.ready;
-    b('.pt-sync').dataset.tip = `Sync by speed: stagger ${this.sel.size >= 2 ? 'the selected' : 'all your'} melee squads in depth so they reach the river together. The slowest stands at the front edge; the fast ones are held back.${locked ? ' Squads locked in place keep their spots unless your Muster moves cover them all.' : ''}`;
-    b('.pt-timing').classList.toggle('on', this.routesOn);
-    b('.pt-timing').setAttribute('aria-pressed', String(this.routesOn));
-    b('.pt-snap').classList.toggle('on', snap);
-    b('.pt-snap').setAttribute('aria-pressed', String(snap));
-    b('.pt-snap').dataset.tip = `Squads stand on a grid of 2 m tiles, each on its own tiles. ${snap ? 'Hide' : 'Show'} the tile lines [G]`;
+    const undo: RailItem = { act: 'undo', icon: 'undo', label: 'Undo', key: 'Ctrl Z', disabled: !last || ready, tip: last ? `Undo: ${last.label} [Ctrl+Z]` : 'Undo the last move, formation, deploy or equip of this round [Ctrl+Z]' };
+    const routes: RailItem = { act: 'routes', icon: 'route', label: 'Routes', key: 'T', on: this.routesOn, tip: "March routes: every squad's path, with the seconds to the river and to where the enemy's front stood last round [T]. The seconds under each plate are always on." };
+    const d = this.drag;
+    if (d?.kind === 'place') {
+      const out: RailItem[] = [];
+      if (canForm(d.unit)) {
+        const next = otherFormation(d.formation);
+        out.push({ act: 'form', icon: FORMATION_ICON[next], label: FORMATION_LABEL[next], key: FORMATION_KEY, tip: `Place it ${FORMATION_LABEL[next].toLowerCase()} instead (now ${FORMATION_LABEL[d.formation].toLowerCase()}) [${FORMATION_KEY}]` });
+      }
+      out.push({ act: 'cancel', icon: 'close', label: 'Cancel', key: 'Esc', tip: 'Stop placing [Esc]' });
+      return out;
+    }
+    const picked = this.squadsShown().filter((q) => this.sel.has(q.id));
+    if (!picked.length) {
+      return [
+        undo,
+        routes,
+        { act: 'all', icon: 'squads', label: 'All', key: 'Ctrl A', tip: 'Select your whole army [Ctrl+A]. Or drag a box on your ground; Shift-click adds or removes one.' },
+        { act: 'next', icon: 'swap', label: 'Next', key: 'Tab', tip: 'Select your next squad [Tab] (the previous one: Shift+Tab)' },
+        { act: 'camera', icon: 'camera', label: 'Camera', key: 'Home', tip: 'Back to the home view [Home]. Q / E turn, W A S D pan, the wheel zooms, right-drag turns.' },
+      ];
+    }
+    const out: RailItem[] = [];
+    const f = groupTarget(picked);
+    if (f) {
+      const why = ready ? 'You are Ready: un-ready to change it' : this.formationRoom(picked.map((q) => q.id), f);
+      out.push({ act: 'form', icon: FORMATION_ICON[f], label: FORMATION_LABEL[f], key: FORMATION_KEY, disabled: !!why, tip: why ? `${FORMATION_LABEL[f]}: ${why}` : `Set ${picked.length > 1 ? 'the selection' : 'it'} ${FORMATION_LABEL[f].toLowerCase()} [${FORMATION_KEY}]. ${formationLine(f)}` });
+    }
+    const one = picked.length === 1 ? picked[0]! : null;
+    if (one && one.type !== 'lord') {
+      const maxed = one.level >= MAX_SQUAD_LEVEL;
+      const cost = maxed ? 0 : levelUpCost(one.type, one.level);
+      const poor = !maxed && me.gold < cost;
+      out.push({ act: 'level', icon: 'up', label: maxed ? 'Max' : `Lv ${one.level + 1}`, key: 'U', disabled: maxed || poor || ready, tip: maxed ? 'Max level' : `Level up for ${cost} gold [U]${poor ? `. Not enough gold (have ${me.gold})` : ''}${busy}` });
+    }
+    const melee = picked.filter((q) => q.type !== 'lord' && !this.march(q).ranged);
+    if (melee.length >= 2) out.push({ act: 'sync', icon: 'sync', label: 'Sync', disabled: ready, tip: `Sync by speed: stagger the selected melee squads in depth so they reach the river together. The slowest stands at the front edge; the fast ones are held back.${busy}` });
+    if (one && one.type !== 'lord') out.push({ act: 'sell', icon: 'sell', label: this.sellArmed?.id === one.id ? 'Confirm' : 'Sell', key: 'Del', disabled: ready, tip: `Sell it: press twice to confirm [Del]${busy}` });
+    out.push({ act: 'deselect', icon: 'close', label: 'Clear', key: 'Esc', tip: 'Deselect [Esc]' });
+    out.push(undo);
+    return out;
+  }
+
+  /** A rail action (the same as its key). */
+  private act(a: RailAct): void {
+    if (a === 'undo') this.undo();
+    else if (a === 'routes') this.toggleRoutes();
+    else if (a === 'all') { if (this.me && !this.drag) this.select(null, false, this.me.squads.map((s) => s.id)); }
+    else if (a === 'next') { if (!this.drag) this.cycleSquad(1); }
+    else if (a === 'camera') { this.cameraTouched = false; this.scene.resetCamera?.(); }
+    else if (a === 'form') this.toggleFormation();
+    else if (a === 'level') this.levelUp();
+    else if (a === 'sync') this.syncSpeed();
+    else if (a === 'sell') this.sell();
+    else if (a === 'deselect') this.select(null);
+    else if (a === 'cancel') { this.endDrag(); this.hint.classList.remove('on'); }
+    this.renderTools();
+  }
+
+  /**
+   * Why none of `ids` can take formation `f` (the new shape's tiles are taken around each, and none of them may move
+   * aside), or null when at least one can. The same test applyFormations makes, without sending anything.
+   */
+  private formationRoom(ids: readonly number[], f: Formation): string | null {
+    const shown = this.squadsShown();
+    const rm = this.relocMe();
+    const change = shown.filter((q) => ids.includes(q.id) && canForm(q.type) && formationOf(q) !== f);
+    if (!change.length) return null;
+    for (const q of change) {
+      if (onDeployGrid(this.seat, q.type, f, q.pos) && !overlappingSquad(shown, q.type, q.pos, q.id, f)) return null;
+      if (rm && !dragRefusal(rm, q.id, this.round) && freeSpotNear(shown, this.seat, q.type, q.pos, q.id, f)) return null;
+    }
+    return change.length > 1 ? 'no room: they are locked in place and the tiles around them are taken' : 'no room: it is locked in place and the tiles around it are taken';
   }
 
   // ---------------------------------------------------------------- march preview
@@ -1889,6 +1923,7 @@ export class PlanningScreen {
     this.select(null);
     this.drag = { kind: 'place', unit: u, formation: DEFAULT_FORMATION, fromShop, moved: false, pos: null };
     this.scene.setInputLocked(fromShop);
+    this.renderTools();
     this.shop.querySelectorAll('.ucard').forEach((c) => c.classList.toggle('arming', (c as HTMLElement).dataset.u === u));
   }
 
@@ -1898,6 +1933,7 @@ export class PlanningScreen {
     this.dragSpot = null;
     this.scene.setPreview(null);
     this.scene.setInputLocked(false);
+    this.renderTools();
     this.hint.classList.remove('on');
     this.shop.querySelectorAll('.ucard.arming').forEach((c) => c.classList.remove('arming'));
     this.syncRange();
@@ -1970,9 +2006,6 @@ export class PlanningScreen {
     } else if (k === 't' && !e.shiftKey) {
       e.stopPropagation();
       this.toggleRoutes();
-    } else if (k === 'g' && !e.shiftKey) {
-      e.stopPropagation();
-      this.toggleGrid();
     } else if (k === 'b' && !e.shiftKey) {
       e.stopPropagation();
       this.openStash(!this.stashOpen());

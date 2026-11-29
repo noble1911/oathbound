@@ -65,7 +65,13 @@ try {
   await sleep(1500);
   const a0 = await army();
   check(a0.length >= 4, `round ${ROUND} army on the field (${a0.length} squads)`);
-  check(!!(await p.$('.ptools .pt-undo')) && !!(await p.$('.ptools .pt-sync')), 'formation bar is on screen');
+  // the actions rail: with nothing selected, undo, routes, all, next and camera, each with its key
+  await p.keyboard.press('Escape');
+  await sleep(300);
+  const rail0 = await p.$$eval('.ptools button', (bs) => bs.map((b) => [b.dataset.act, b.querySelector('kbd')?.textContent ?? '']));
+  check(['undo', 'routes', 'all', 'next', 'camera'].every((a) => rail0.some(([x]) => x === a)), `actions rail, nothing selected: ${rail0.map(([a, k]) => `${a}[${k}]`).join(' ')}`);
+  check(rail0.every(([, k]) => k), 'every action shows its key');
+  check(!(await p.$('.ptools .pt-mirror')) && !(await p.$('.ptools .pt-snap')), 'no Mirror or Grid buttons');
 
   // ---- timing tags are there, idle planning still draws nothing
   check((await frames(2500)) === 0, 'idle planning (tags up) draws 0 fps');
@@ -157,6 +163,25 @@ try {
   await sleep(700);
   await shot('timing');
   check((await frames(2000)) === 0, 'idle planning with every route drawn: 0 fps');
+  // sync is a selection action: select everything, then it is on the rail
+  await p.keyboard.down('Control');
+  await p.keyboard.press('a');
+  await p.keyboard.up('Control');
+  await sleep(400);
+  const rail1 = await p.$$eval('.ptools button', (bs) => bs.map((b) => b.dataset.act));
+  check(['form', 'sync', 'deselect', 'undo'].every((a) => rail1.includes(a)), `actions rail, a selection: ${rail1.join(' ')}`);
+  // one squad: its level-up and sell too, and the rail still clears the Deploys badge
+  await p.keyboard.press('Tab');
+  await p.keyboard.press('Tab');
+  await sleep(400);
+  const rail3 = await p.$$eval('.ptools button', (bs) => bs.map((b) => b.dataset.act));
+  const clear = await p.evaluate(() => { const r = document.querySelector('.ptools').getBoundingClientRect(), d = document.querySelector('.deploy-badge').getBoundingClientRect(); return r.bottom <= d.top || r.right <= d.left; });
+  check(rail3.includes('level') && rail3.includes('sell'), `actions rail, one squad: ${rail3.join(' ')}`);
+  check(clear, 'the rail clears the Deploys badge');
+  await p.keyboard.down('Control');
+  await p.keyboard.press('a');
+  await p.keyboard.up('Control');
+  await sleep(400);
   await p.click('.ptools .pt-sync');
   await sleep(900);
   await shot('sync');
@@ -176,18 +201,15 @@ try {
   await p.keyboard.press('t');
   await sleep(300);
 
-  // ---- mirror, then undo
-  await p.click('.ptools .pt-mirror');
-  await sleep(700);
-  const mir = await army();
-  // the deploy grid is symmetric about the centre line: x -> 8000 - x in seat 0's frame (7998 - x for seat 1, mirrorPos of it)
-  const seat = await p.evaluate(() => window.__ob.app.room.view.you.seat);
-  check(mir.every((q) => { const b = before.find((x) => x.id === q.id); return q.pos[0] === (seat === 0 ? 8000 : 7998) - b.pos[0] && q.pos[1] === b.pos[1]; }), 'mirror flips every squad left to right');
-  await p.keyboard.down('Control');
-  await p.keyboard.press('z');
-  await p.keyboard.up('Control');
-  await sleep(700);
-  check((await army()).every((q) => before.find((b) => b.id === q.id).pos.join() === q.pos.join()), 'mirror undone');
+  // ---- placing from the shop: the rail shows the formation flip and cancel
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('1');
+  await sleep(300);
+  const rail2 = await p.$$eval('.ptools button', (bs) => bs.map((b) => b.dataset.act));
+  check(rail2.includes('cancel'), `actions rail while placing: ${rail2.join(' ')}`);
+  await p.click('.ptools .pt-cancel');
+  await sleep(300);
+  check(!(await p.evaluate(() => !!window.__ob.app.screen.drag)), 'Cancel on the rail stops placing');
 
   // ---- the Lord: aura ring
   await p.keyboard.press('Escape');
