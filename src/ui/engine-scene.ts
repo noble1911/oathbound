@@ -302,6 +302,11 @@ export class EngineScene implements SceneAdapter {
     return best === null ? null : { id: best, ghost: this.ghostIds.has(best) };
   }
 
+  /** Draw nothing while another view (the 2D planning board) covers the field; resuming draws the current state. */
+  setSuspended(on: boolean): void {
+    this.view.engine.setSuspended(on);
+  }
+
   showDeployZone(seat: Seat | null): void {
     this.zoneSeat = seat;
     this.view.setPlanning({ visible: seat !== null && this.mode === 'planning', seat: seat !== null ? this.inSeat(seat) : 0, grid: this.gridAmount() });

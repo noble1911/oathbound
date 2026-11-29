@@ -37,6 +37,12 @@ export function art(id: string): string | null {
   return id === 'scene_field' ? url : assetUrl(url);
 }
 
+/** The battlefield glyph atlas cell of `id` (for canvas drawing: the 2D planning board), or null. */
+export function glyphCell(id: string): { url: string; i: number; cols: number; rows: number } | null {
+  const i = glyphs.get(id);
+  if (i === undefined) return null;
+  return { url: assetUrl(new URL('ui/plates.webp', document.baseURI).href), i, cols: glyphCols, rows: glyphRows };
+}
 /**
  * CSS custom properties that place a unit's / Lord's battlefield glyph (`unit_<type>` / `lord_<id>`) as a sprite:
  * `--gimg` (the atlas), `--gx` / `--gy` (background-position), `--gs` (background-size). '' if there is none.

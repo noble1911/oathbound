@@ -7,6 +7,7 @@
 // bottom of the screen (`setPerspective`).
 import type { DecodedReplay, Formation, LordId, Rarity, ReplayEvent, Seat, SkillEvent, SquadType, Terrain, Vec2, FactionId } from '../sim/types.ts';
 
+export type PlanView = '2d' | '3d';
 export type SceneMode = 'title' | 'lobby' | 'lordPick' | 'planning' | 'battle' | 'results';
 export type CameraMode = 'director' | 'free';
 export type QualityChoice = 'low' | 'medium' | 'high' | 'ultra' | 'auto';
@@ -207,25 +208,40 @@ export interface SceneAdapter {
 
   /** The canvas (pointer events for planning go here). */
   readonly canvas: HTMLCanvasElement;
+  /** Draw nothing while another view covers the field (the 2D planning board); resuming draws the current state. */
+  setSuspended?(on: boolean): void;
+  /**
+   * The planning view (src/ui/board-scene.ts): '3d' the field as rendered, '2d' the top-down board of squads on the
+   * deploy grid (the default on phones). Remembered per browser.
+   */
+  setPlanView?(v: PlanView): void;
+  planView?(): PlanView;
   dispose(): void;
 }
 
 let current: SceneAdapter | null = null;
 
-/** The scene singleton. Loaded lazily so title/lobby paint before three.js is parsed. */
+/**
+ * The scene singleton. Loaded lazily so title/lobby paint before three.js is parsed. It is the 3D scene wrapped by the
+ * 2D planning board (src/ui/board-scene.ts), which takes over planning while the board view is on.
+ */
 export async function createScene(host: HTMLElement): Promise<SceneAdapter> {
   if (current) return current;
+  const { BoardScene } = await import('./board-scene.ts');
+  let inner: SceneAdapter | null = null;
   // the render agent's engine by default; ?scene=standin (or an engine failure) uses the light stand-in
   if (!/[?&]scene=standin\b/.test(location.search)) {
     try {
       const { EngineScene } = await import('./engine-scene.ts');
-      current = new EngineScene(host);
-      return current;
+      inner = new EngineScene(host);
     } catch (e) {
       console.warn('render engine unavailable, using the stand-in scene', e);
     }
   }
-  const { StandInScene } = await import('./standin-scene.ts');
-  current = new StandInScene(host);
+  if (!inner) {
+    const { StandInScene } = await import('./standin-scene.ts');
+    inner = new StandInScene(host);
+  }
+  current = new BoardScene(inner, host);
   return current;
 }

@@ -12,13 +12,13 @@ import { factionOfLord } from '../sim/data/factions.ts';
 import type { RoomView } from '../net/protocol.ts';
 import { UNITS } from '../sim/data/units.ts';
 import { LORDS, lordAuraRing } from '../sim/data/lords.ts';
-import { deployPointsText, inDeployZone, levelUpCost, sellRefund, ARMY_CAP, MAX_SQUAD_LEVEL, LORD_XP_LEVELS, MAX_LORD_LEVEL, overlappingSquad, freeSpotNear, onDeployGrid, canMuster, squadHome, squadLocked, MUSTER_MOVES } from '../sim/match.ts';
+import { deployPointsText, deployZone, inDeployZone, levelUpCost, sellRefund, ARMY_CAP, MAX_SQUAD_LEVEL, LORD_XP_LEVELS, MAX_LORD_LEVEL, overlappingSquad, freeSpotNear, onDeployGrid, canMuster, squadHome, squadLocked, MUSTER_MOVES } from '../sim/match.ts';
 import { SLOT_UNLOCK_LEVEL } from '../sim/data/items.ts';
 import { sound } from '../audio.ts';
 import { playLordLine } from '../audio/voice.ts';
 import type { Backend } from './backend.ts';
 import type { SceneAdapter, SquadVisual } from './scene-adapter.ts';
-import { $, el, esc, hideTip, num, showTipAt, store, tip, toast } from './dom.ts';
+import { $, el, esc, hideTip, LONG_PRESS_MS, num, showTipAt, store, tip, toast } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { deadSummary, equipRefusal, itemIcon, itemTooltip, itemTooltipPair, slotLockText } from './items.ts';
 import { classIcon, crest, deployChip, squadTooltip, statBlock, countersBlock, sheetStats, skillChips, skillTooltip, tagIcons, unitTooltip } from './units.ts';
@@ -36,7 +36,7 @@ import { followable, ghostStanceText, leadName, sameStance, shownStance, stanceI
 
 type Drag =
   /** Placing a unit from the shop: the default formation unless R flipped it for this one placement (nothing is remembered). */
-  | { kind: 'place'; unit: UnitType; formation: Formation; fromShop: boolean; moved: boolean; pos: Vec2 | null }
+  | { kind: 'place'; unit: UnitType; formation: Formation; fromShop: boolean; moved: boolean; pos: Vec2 | null; touch?: boolean; dragging?: boolean }
   | { kind: 'move'; id: number; start: [number, number]; moved: boolean; pos: Vec2 | null }
   /**
    * Several selected squads at once: `grab` is the ground under the press, `delta` how far the group has
@@ -69,7 +69,10 @@ export function visual(sq: Squad, lord: LordId | null): SquadVisual {
   return { id: sq.id, type: sq.type, lord: sq.type === 'lord' ? lord : null, owner: sq.owner, pos: sq.pos, formation: formationOf(sq), level: sq.level, size: squadSize(sq), rarity: bestRarity(sq) };
 }
 
-type RailAct = 'undo' | 'routes' | 'all' | 'next' | 'camera' | 'form' | 'level' | 'sync' | 'sell' | 'deselect' | 'cancel';
+/** How far above a finger a dragged squad or a ghost being placed rides (CSS px), so the finger does not hide it. */
+const LIFT = 56;
+
+type RailAct = 'undo' | 'routes' | 'all' | 'next' | 'camera' | 'view' | 'confirm' | 'form' | 'level' | 'sync' | 'sell' | 'deselect' | 'cancel';
 /** One button of the actions rail. `key`: the shortcut shown on it; `on`: a toggle's state. */
 interface RailItem { act: RailAct; icon: IconName; label: string; key?: string; tip: string; disabled?: boolean; on?: boolean }
 
@@ -529,11 +532,15 @@ export class PlanningScreen {
       tip(c, () => {
         const why = this.blocked(u);
         const k = SHOP_KEYS[units.indexOf(u)];
-        return unitTooltip(u, why ? `<div class="it-hint bad">${esc(why)}</div>` : `<div class="it-hint">Drag onto your half, or ${k ? `press ${k}` : 'click'} then click the field.${canForm(u) ? ` It stands ${FORMATION_LABEL[DEFAULT_FORMATION].toLowerCase()}; ${FORMATION_KEY} while placing makes it ${FORMATION_LABEL[otherFormation(DEFAULT_FORMATION)].toLowerCase()}.` : ''}</div>`, this.me?.lord ?? null);
+        return unitTooltip(u, why ? `<div class="it-hint bad">${esc(why)}</div>` : `<div class="it-hint">${document.body.classList.contains('compact') ? 'Tap to place it, or drag it up onto your half.' : `Drag onto your half, or ${k ? `press ${k}` : 'click'} then click the field.`}${canForm(u) ? ` It stands ${FORMATION_LABEL[DEFAULT_FORMATION].toLowerCase()}; ${FORMATION_KEY} while placing makes it ${FORMATION_LABEL[otherFormation(DEFAULT_FORMATION)].toLowerCase()}.` : ''}</div>`, this.me?.lord ?? null);
       });
       c.addEventListener('pointerenter', () => sound.hover());
       c.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
+        if (e.pointerType === 'touch') {
+          this.cardPress = { u, x: e.clientX, y: e.clientY, t: performance.now() };
+          return;
+        }
         e.preventDefault();
         this.startPlace(u, true);
       });
@@ -554,7 +561,8 @@ export class PlanningScreen {
     if (!n) return;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const w = this.shop.clientWidth / rem;
-    const mode = n * 7.45 <= w ? 'full' : n * 5.75 <= w ? 'compact' : 'rows2';
+    // a phone: one strip of small cards that scrolls sideways (src/style.css body.compact)
+    const mode = document.body.classList.contains('compact') ? 'strip' : n * 7.45 <= w ? 'full' : n * 5.75 <= w ? 'compact' : 'rows2';
     if (this.shop.dataset.mode !== mode) this.shop.dataset.mode = mode;
   }
 
@@ -1326,6 +1334,7 @@ export class PlanningScreen {
         const next = otherFormation(d.formation);
         out.push({ act: 'form', icon: FORMATION_ICON[next], label: FORMATION_LABEL[next], key: FORMATION_KEY, tip: `Place it ${FORMATION_LABEL[next].toLowerCase()} instead (now ${FORMATION_LABEL[d.formation].toLowerCase()}) [${FORMATION_KEY}]` });
       }
+      if (d.touch) out.push({ act: 'confirm', icon: 'ready', label: 'Place', disabled: !this.dragSpot || !!this.blocked(d.unit), tip: this.dragSpot ? `Deploy ${UNITS[d.unit].name} here` : 'No room here: drag the ghost onto free tiles' });
       out.push({ act: 'cancel', icon: 'close', label: 'Cancel', key: 'Esc', tip: 'Stop placing [Esc]' });
       return out;
     }
@@ -1335,8 +1344,8 @@ export class PlanningScreen {
         undo,
         routes,
         { act: 'all', icon: 'squads', label: 'All', key: 'Ctrl A', tip: 'Select your whole army [Ctrl+A]. Or drag a box on your ground; Shift-click adds or removes one.' },
-        { act: 'next', icon: 'swap', label: 'Next', key: 'Tab', tip: 'Select your next squad [Tab] (the previous one: Shift+Tab)' },
-        { act: 'camera', icon: 'camera', label: 'Camera', key: 'Home', tip: 'Back to the home view [Home]. Q / E turn, W A S D pan, the wheel zooms, right-drag turns.' },
+        this.viewItem(),
+        { act: 'camera', icon: 'camera', label: 'Camera', key: 'Home', tip: this.scene.planView?.() === '2d' ? 'Fit the board to the screen [Home]. Drag empty ground to pan, pinch or the wheel to zoom.' : 'Back to the home view [Home]. Q / E turn, W A S D pan, the wheel zooms, right-drag turns.' },
       ];
     }
     const out: RailItem[] = [];
@@ -1360,6 +1369,23 @@ export class PlanningScreen {
     return out;
   }
 
+  /** The 2D board / 3D field switch (src/ui/board-scene.ts): it names the view it switches to. */
+  private viewItem(): RailItem {
+    const now = this.scene.planView?.() ?? '3d';
+    return now === '2d'
+      ? { act: 'view', icon: 'keep', label: '3D', key: 'V', tip: 'Plan on the 3D field [V]' }
+      : { act: 'view', icon: 'grid', label: '2D', key: 'V', tip: 'Plan on the 2D board: the field from above, each squad its glyph on its tiles [V]' };
+  }
+
+  private toggleView(): void {
+    if (!this.scene.setPlanView) return;
+    const next = this.scene.planView?.() === '2d' ? '3d' : '2d';
+    this.scene.setPlanView(next);
+    sound.click();
+    toast(next === '2d' ? '2D board' : '3D field', 'info', 1000);
+    this.renderTools();
+  }
+
   /** A rail action (the same as its key). */
   private act(a: RailAct): void {
     if (a === 'undo') this.undo();
@@ -1367,12 +1393,23 @@ export class PlanningScreen {
     else if (a === 'all') { if (this.me && !this.drag) this.select(null, false, this.me.squads.map((s) => s.id)); }
     else if (a === 'next') { if (!this.drag) this.cycleSquad(1); }
     else if (a === 'camera') { this.cameraTouched = false; this.scene.resetCamera?.(); }
+    else if (a === 'view') this.toggleView();
     else if (a === 'form') this.toggleFormation();
     else if (a === 'level') this.levelUp();
     else if (a === 'sync') this.syncSpeed();
     else if (a === 'sell') this.sell();
     else if (a === 'deselect') this.select(null);
     else if (a === 'cancel') { this.endDrag(); this.hint.classList.remove('on'); }
+    else if (a === 'confirm') {
+      const d = this.drag;
+      if (d?.kind === 'place' && d.pos) {
+        const at = this.dragSpot ?? d.pos;
+        const { unit, formation } = d;
+        this.endDrag();
+        this.hint.classList.remove('on');
+        this.deploy(unit, at, formation);
+      }
+    }
     this.renderTools();
   }
 
@@ -1500,13 +1537,13 @@ export class PlanningScreen {
   // ---------------------------------------------------------------- input
 
   private bind(): void {
-    const c = this.scene.canvas;
+    // (the canvas is the 3D field's or the 2D board's, whichever shows: src/ui/board-scene.ts)
     const on = <K extends keyof WindowEventMap>(t: EventTarget, k: K | string, f: (e: never) => void, o?: AddEventListenerOptions) => {
       t.addEventListener(k, f as EventListener, o);
       this.off.push(() => t.removeEventListener(k, f as EventListener, o));
     };
     // capture phase on window: the UI sees canvas presses and keys before the camera does
-    on(window, 'pointerdown', (e: PointerEvent) => e.target === c && this.down(e), { capture: true });
+    on(window, 'pointerdown', (e: PointerEvent) => e.target === this.scene.canvas && this.down(e), { capture: true });
     this.scene.setPointerClaim((e) => this.claims(e));
     this.fit();
     on(window, 'resize', () => this.fit());
@@ -1516,11 +1553,37 @@ export class PlanningScreen {
       ro.observe($(this.root, '.bottom'));
       this.off.push(() => ro.disconnect());
     }
-    on(window, 'pointermove', (e: PointerEvent) => this.move(e));
-    on(window, 'pointerup', (e: PointerEvent) => this.up(e));
+    on(window, 'pointermove', (e: PointerEvent) => {
+      // a finger on a shop card: up and out of the strip starts placing (sideways is the strip's scroll)
+      const cp = this.cardPress;
+      if (cp && e.pointerType === 'touch') {
+        const dx = e.clientX - cp.x, dy = e.clientY - cp.y;
+        if (dy < -16 && Math.abs(dy) > Math.abs(dx)) {
+          this.cardPress = null;
+          this.startPlace(cp.u, true);
+          const d = this.drag as Drag | null;
+          if (d?.kind === 'place') d.moved = true;
+        } else if (Math.abs(dx) > 12) this.cardPress = null;
+      }
+      this.move(e);
+    });
+    on(window, 'pointerup', (e: PointerEvent) => {
+      const cp = this.cardPress;
+      this.cardPress = null;
+      // a tap on a shop card (a long press is its tooltip)
+      if (cp && e.pointerType === 'touch' && performance.now() - cp.t < LONG_PRESS_MS && Math.hypot(e.clientX - cp.x, e.clientY - cp.y) < 12) {
+        this.armTouch(cp.u);
+        return;
+      }
+      this.up(e);
+    });
+    on(window, 'pointercancel', () => { this.cardPress = null; clearTimeout(this.longPress); });
+    on(window, 'pointerdown', (e: PointerEvent) => { this.lastDown = { x: e.clientX, y: e.clientY }; }, { capture: true });
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e), { capture: true });
     on(window, 'oathbound:snap', () => { this.scene.setGridLines(this.gridLines()); this.renderTools(); });
-    on(c, 'pointerleave', () => {
+    // leaving the field (pointerout bubbles, so one listener covers whichever canvas shows)
+    on(window, 'pointerout', (e: PointerEvent) => {
+      if (e.target !== this.scene.canvas || e.relatedTarget === this.scene.canvas) return;
       if (!this.drag && !this.itemDrag) {
         this.scene.setHovered(null);
         showTipAt(0, 0, null);
@@ -1546,13 +1609,26 @@ export class PlanningScreen {
    */
   private fit(): void {
     this.fitShop();
-    const top = Math.max(this.root.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0, this.res.getBoundingClientRect().bottom || 0);
-    const bottom = Math.max(0, innerHeight - $(this.root, '.bottom').getBoundingClientRect().top);
-    const key = `${Math.round(top)}:${Math.round(bottom)}:${innerWidth}:${innerHeight}`;
+    let top = Math.max(this.root.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0, this.res.getBoundingClientRect().bottom || 0);
+    let bottom = Math.max(0, innerHeight - $(this.root, '.bottom').getBoundingClientRect().top);
+    let left = 0, right = 0;
+    if (document.body.classList.contains('compact')) {
+      // a phone: the field keeps clear of the notice and corner rows (portrait) or columns (landscape), and the rail
+      const r = (n: Element | null | undefined) => n?.getBoundingClientRect();
+      const tools = r(this.tools), corner = r(document.querySelector('.shell .corner'));
+      if (innerHeight > innerWidth) {
+        top = Math.max(top, corner?.bottom ?? 0, this.root.querySelector('.notices')?.getBoundingClientRect().bottom ?? 0);
+        if (tools && tools.height) bottom = Math.max(bottom, innerHeight - tools.top);
+      } else {
+        if (tools && tools.width) left = tools.right;
+        if (corner && corner.width) right = innerWidth - corner.left;
+      }
+    }
+    const key = `${Math.round(top)}:${Math.round(bottom)}:${Math.round(left)}:${Math.round(right)}:${innerWidth}:${innerHeight}`;
     if (key === this.insets) return;
     const resized = this.insets !== '' && !this.insets.endsWith(`:${innerWidth}:${innerHeight}`);
     this.insets = key;
-    this.scene.setInsets({ top: Math.round(top), bottom: Math.round(bottom) });
+    this.scene.setInsets({ top: Math.round(top), bottom: Math.round(bottom), left: Math.round(left), right: Math.round(right) });
     // frame the deploy zone once the bars have their real size (they are empty when the screen
     // is built), and again after a window resize unless the player has moved the camera
     if (this.view && (!this.framed || (resized && !this.cameraTouched))) {
@@ -1592,6 +1668,13 @@ export class PlanningScreen {
       }
       return;
     }
+    if (d?.kind === 'place' && d.touch) {
+      // placing by touch: the finger drags the ghost (lifted above it); the rail's tick deploys it
+      d.dragging = true;
+      this.scene.setInputLocked(true);
+      this.move(e);
+      return;
+    }
     if (d?.kind === 'place' && !d.fromShop) {
       // click-to-place: placed on release
       d.moved = true;
@@ -1612,6 +1695,22 @@ export class PlanningScreen {
         return;
       }
       this.scene.setInputLocked(true);
+      // a finger held still on a squad adds it to the selection or takes it out (a phone's Shift-click)
+      if (e.pointerType === 'touch') {
+        clearTimeout(this.longPress);
+        this.longPress = setTimeout(() => {
+          const dd = this.drag;
+          if (!dd || dd.kind === 'place' || dd.moved) return;
+          this.drag = null;
+          this.scene.setInputLocked(false);
+          const next = new Set(this.sel);
+          if (next.has(sq.id)) next.delete(sq.id);
+          else next.add(sq.id);
+          navigator.vibrate?.(12);
+          sound.click();
+          this.select(null, false, [...next]);
+        }, LONG_PRESS_MS);
+      }
       if (this.sel.size > 1 && this.sel.has(sq.id)) {
         this.groupDrag(sq.id, e);
         return;
@@ -1632,9 +1731,13 @@ export class PlanningScreen {
     this.pendingClick = { x: e.clientX, y: e.clientY, ghost: null };
   }
   private pendingClick: { x: number; y: number; ghost: number | null } | null = null;
+  /** A finger on a shop card, not yet a tap, a drag or a scroll. */
+  private cardPress: { u: UnitType; x: number; y: number; t: number } | null = null;
 
   /** A left press on empty ground inside my deploy zone starts a box selection (instead of a camera pan). */
   private boxable(e: PointerEvent): boolean {
+    // a finger on empty ground pans the field (box selection is a mouse's)
+    if (e.pointerType === 'touch') return false;
     const g = this.scene.groundAt(e.clientX, e.clientY);
     return !!g && inDeployZone(this.seat, g);
   }
@@ -1682,7 +1785,18 @@ export class PlanningScreen {
     if (this.itemDrag) return this.moveItem(e);
     const d = this.drag;
     if (this.box) return this.moveBox(e);
-    const g = this.scene.groundAt(e.clientX, e.clientY);
+    // a finger hides what it drags: a squad or a ghost being placed rides LIFT px above it
+    const lift = e.pointerType === 'touch' && (d?.kind === 'move' || d?.kind === 'place') ? LIFT : 0;
+    const g = this.scene.groundAt(e.clientX, e.clientY - lift);
+    if (d && Math.hypot(e.clientX - (this.lastDown?.x ?? e.clientX), e.clientY - (this.lastDown?.y ?? e.clientY)) > 8) clearTimeout(this.longPress);
+    if (d?.kind === 'place' && d.touch) {
+      if (!d.dragging) return;
+      if (g) d.pos = g;
+      this.overCanvas = true;
+      this.preview();
+      this.renderTools();
+      return;
+    }
     if (!d) {
       // hover
       if (e.target !== this.scene.canvas) return;
@@ -1800,7 +1914,10 @@ export class PlanningScreen {
     const s = soldierStats(type, lvl, me.lord);
     this.scene.setRange({ pos, range: s.range, minRange: s.minRange, aura: type === 'lord' && me.lord ? lordAuraRing(LORDS[me.lord].ability) : null });
     const fmHint = d.kind === 'place' && canForm(type) ? `<kbd>${FORMATION_KEY}</kbd> ${FORMATION_LABEL[otherFormation(d.formation)].toLowerCase()} · ` : '';
-    this.hint.innerHTML = `${valid ? '' : `<b class="bad">${esc(why ?? '')}</b> · `}${fmHint}<kbd>Esc</kbd> cancel`;
+    // a finger's placement says what to do with a finger; a mouse's names the keys
+    this.hint.innerHTML = d.kind === 'place' && d.touch
+      ? `${valid ? '' : `<b class="bad">${esc(why ?? '')}</b> · `}Drag ${esc(UNITS[d.unit].name)} into place, then <b>Place</b>`
+      : `${valid ? '' : `<b class="bad">${esc(why ?? '')}</b> · `}${fmHint}<kbd>Esc</kbd> cancel`;
     this.hint.classList.add('on');
     this.renderTiming();
   }
@@ -1854,7 +1971,23 @@ export class PlanningScreen {
       this.endDrag();
       return;
     }
-    const onCanvas = e.target === this.scene.canvas;
+    const onCanvas = this.onField(e);
+    clearTimeout(this.longPress);
+    if (d.kind === 'place' && d.touch) {
+      d.dragging = false;
+      this.scene.setInputLocked(false);
+      return;
+    }
+    if (d.kind === 'place' && e.pointerType === 'touch' && onCanvas && d.pos) {
+      // dragged from the shop onto the field with a finger: it waits there for the tick
+      d.touch = true;
+      d.fromShop = false;
+      d.dragging = false;
+      this.scene.setInputLocked(false);
+      this.touchHint(d.unit);
+      this.renderTools();
+      return;
+    }
     if (d.kind === 'move') {
       if (!d.moved) {
         sound.click();
@@ -1884,6 +2017,36 @@ export class PlanningScreen {
     }
     if (onCanvas && d.pos) this.deploy(d.unit, d.pos, d.formation);
     this.endDrag();
+  }
+
+  /** Is the pointer over the field? (A finger's events stay with what it pressed, so ask what is under it.) */
+  private onField(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch') return e.target === this.scene.canvas;
+    return document.elementFromPoint(e.clientX, e.clientY) === this.scene.canvas;
+  }
+  private longPress: ReturnType<typeof setTimeout> | undefined;
+  private lastDown: { x: number; y: number } | null = null;
+
+  /**
+   * A tap on a shop card with a finger: the unit's ghost stands on free ground in your zone, to drag into place;
+   * the rail's tick deploys it (a finger never deploys by letting go).
+   */
+  private armTouch(u: UnitType): void {
+    this.startPlace(u, false);
+    const d = this.drag;
+    if (d?.kind !== 'place') return;
+    d.touch = true;
+    const zone = deployZone(this.seat);
+    const want: Vec2 = [Math.round((zone.x0 + zone.x1) / 2), Math.round(zone.y0 + (zone.y1 - zone.y0) * (this.seat === 0 ? 0.6 : 0.4))];
+    d.pos = this.spot(u, want, -1, d.formation) ?? want;
+    this.overCanvas = true;
+    this.preview();
+    this.touchHint(u);
+    this.renderTools();
+  }
+  private touchHint(u: UnitType): void {
+    this.hint.innerHTML = `Drag ${esc(UNITS[u].name)} into place, then <b>Place</b>`;
+    this.hint.classList.add('on');
   }
 
   /** The hint while a unit waits to be placed. */
@@ -2009,6 +2172,9 @@ export class PlanningScreen {
     } else if (k === 'b' && !e.shiftKey) {
       e.stopPropagation();
       this.openStash(!this.stashOpen());
+    } else if (k === 'v' && !e.shiftKey) {
+      e.stopPropagation();
+      this.toggleView();
     } else if (SHOP_KEYS.includes(e.key) && this.me) {
       const u = this.shopUnits()[SHOP_KEYS.indexOf(e.key)];
       if (u) {
@@ -2148,7 +2314,7 @@ export class PlanningScreen {
   /** Track whether the pointer is over the field (for the deploy ghost) — called from a global listener. */
   pointer(e: PointerEvent): void {
     this.lastPointer = { x: e.clientX, y: e.clientY };
-    this.overCanvas = e.target === this.scene.canvas;
+    this.overCanvas = this.onField(e);
   }
 
   dispose(): void {

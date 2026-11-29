@@ -218,5 +218,46 @@ function installTips(): void {
   });
   document.addEventListener('pointerdown', hideTip, true);
   document.addEventListener('dragstart', hideTip, true);
+  // A finger has no hover: holding it still on anything with a tooltip for LONG_PRESS_MS shows the tooltip, until the
+  // next touch, and the tap that would have followed is swallowed (holding a shop card shows the unit, it does not
+  // start placing it). The browser's own long-press menu is kept out of the game.
+  let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let held = false;
+  const clear = (): void => { if (press) clearTimeout(press.timer); press = null; };
+  document.addEventListener('pointerdown', (e) => {
+    clear();
+    held = false;
+    if (e.pointerType !== 'touch') return;
+    const f = findTip(e.target);
+    if (!f) return;
+    const [owner, src] = f;
+    press = {
+      x: e.clientX, y: e.clientY,
+      timer: setTimeout(() => {
+        press = null;
+        held = true;
+        lastXY = { x: e.clientX, y: e.clientY };
+        tipOwner = owner;
+        const l = layer();
+        l.innerHTML = typeof src === 'function' ? src() : src;
+        l.classList.add('on');
+        place();
+        navigator.vibrate?.(10);
+      }, LONG_PRESS_MS),
+    };
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) clear(); }, true);
+  document.addEventListener('pointerup', (e) => {
+    clear();
+    if (!held || e.pointerType !== 'touch') return;
+    // the click this lift would fire is the long press's, not a tap
+    const swallow = (c: Event): void => { c.preventDefault(); c.stopPropagation(); };
+    document.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', swallow, true), 400);
+  }, true);
+  document.addEventListener('pointercancel', clear, true);
+  document.addEventListener('contextmenu', (e) => { if (document.body.classList.contains('compact') || held) e.preventDefault(); });
 }
+/** A finger held still this long (ms) is a long press. */
+export const LONG_PRESS_MS = 450;
 if (typeof document !== "undefined") installTips();

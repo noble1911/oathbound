@@ -1556,3 +1556,71 @@ body.tab-hidden *, body.tab-hidden *::before, body.tab-hidden *::after { animati
 .stc-pick .uchip { cursor: pointer; font-family: var(--sans); }
 .stc-pick .uchip:hover { color: var(--head); border-color: var(--me-hi); }
 body:has(.planning.picking-lead) canvas { cursor: crosshair; }
+
+/* ============================================================ phones: body.compact (src/ui/device.ts)
+   The field (the 2D board by default, src/ui/board-scene.ts) takes the middle of the screen; the HUD keeps to thin
+   bands round it. Portrait: the top bar, a row of resources, then a row of notice chips (left) and the corner tools
+   (right); at the foot the actions rail as a row, over the deploys, a strip of shop cards that scrolls, and Ready.
+   The squad panel is a sheet over the top half (your squads stand in the bottom half). Landscape: the rail and the
+   corner tools are columns at the sides, and the squad panel a drawer on the right. No keyboard: no key caps. */
+:root:has(body.compact) { font-size: 13px; }
+body.compact { --hud-h: 2.8rem; --hud-under: 3.1rem; --c-row: calc(var(--hud-h) + 2.7rem); --c-foot: 4.6rem; }
+.compact .ptools kbd, .compact .ucard kbd, .compact .ready-btn small, .compact .phint kbd, .compact .sp-hint, .compact .camkeys, .compact .uc-tags, .compact .foe-ready { display: none; }
+/* the resources: one row on the left, the enemy-intel label as its eye alone */
+.compact .res > .r-ghost span { display: none; }
+/* a finger: no text selection callout on a long press, and the shop strip scrolls sideways only (a drag up places) */
+body.compact { -webkit-touch-callout: none; }
+.compact .shop { touch-action: pan-x; }
+/* while a dialog is up, the corner tools step aside (they would sit on its heading) */
+body.compact:has(.modal) .shell .corner { display: none; }
+/* the corner tools: a row of small buttons (portrait: on the resources' row, at the right) */
+body.compact:has(.topbar) .shell .corner { left: auto; right: max(0.4rem, env(safe-area-inset-right)); top: calc(var(--hud-h) + 0.15rem); flex-direction: row; gap: 0.25rem; }
+body.compact.portrait .res { left: max(0.4rem, env(safe-area-inset-left)); right: auto; justify-content: flex-start; gap: 0.3rem; }
+.compact .corner .icon { width: 2.7rem; height: 2.7rem; }
+/* notices: chips (icon and title) */
+.compact .notices { top: var(--c-row); left: max(0.4rem, env(safe-area-inset-left)); display: flex; flex-wrap: wrap; gap: 0.3rem; max-width: calc(100vw - 0.8rem); }
+.compact .notice { gap: 0.3rem; padding: 0 0.35rem 0 0.15rem; min-height: 2.7rem; }
+.compact .notice small { display: none; }
+.compact .notice b { font-size: 0.92rem; white-space: nowrap; }
+.compact .notice .ico { width: 1.15rem; height: 1.15rem; }
+.compact .notice.draft-n::after, .compact .notice.r-legendary::after { inset: -0.2rem -0.3rem; }
+/* the actions rail: a row over the shop */
+.compact .ptools { top: auto; bottom: calc(var(--c-foot) + 0.6rem + env(safe-area-inset-bottom)); left: max(0.4rem, env(safe-area-inset-left)); right: auto; width: auto; display: flex; gap: 0.25rem; }
+.compact .btn.pt { width: 3.3rem; min-height: 2.75rem; }
+.compact .btn.pt small { font-size: 0.74rem; }
+.compact .stash { top: auto; bottom: calc(var(--c-foot) + 0.6rem + env(safe-area-inset-bottom)); left: auto; right: max(0.4rem, env(safe-area-inset-right)); }
+.compact .stash-tab.icon { width: 2.75rem; height: 2.75rem; }
+.compact .stash-fly { left: auto; right: 0; bottom: 3.1rem; }
+/* the foot: deploys, a strip of shop cards that scrolls sideways, Ready */
+.compact .bottom { height: var(--c-foot); align-items: stretch; gap: 0.35rem; padding: 0 max(0.4rem, env(safe-area-inset-right)) calc(0.4rem + env(safe-area-inset-bottom)) max(0.4rem, env(safe-area-inset-left)); }
+.compact .deploy-badge { width: 3.6rem; align-self: stretch; display: grid; align-content: center; border-width: 0.35rem 0.4rem; }
+.compact .deploy-badge small { font-size: 0.62rem; letter-spacing: 0.04em; }
+.compact .deploy-badge span { display: none; }
+.compact .deploy-badge b { font-size: 1.5rem; line-height: 1; }
+.compact .shop[data-mode='strip'] { display: flex; justify-content: flex-start; align-items: stretch; gap: 0.3rem; overflow-x: auto; overflow-y: hidden; padding: 0.15rem 0.1rem 0; scrollbar-width: none; overscroll-behavior-x: contain; }
+.compact .shop[data-mode='strip']::-webkit-scrollbar { display: none; }
+.compact .shop[data-mode='strip'] .ucard { width: 4.3rem; gap: 0.05rem; padding: 0; border-width: 0.3rem 0.25rem 0.25rem; align-content: center; }
+.compact .shop[data-mode='strip'] .ucard:hover, .compact .shop[data-mode='strip'] .ucard.arming { transform: none; }
+.compact .shop[data-mode='strip'] .ucard b { font-size: 0.74rem; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.compact .shop[data-mode='strip'] .crest.md { width: 1.9rem; height: 2.1rem; }
+.compact .shop[data-mode='strip'] .uc-meta { font-size: 0.76rem; gap: 0.15rem; }
+.compact .shop[data-mode='strip'] .uc-size, .compact .shop[data-mode='strip'] .uc-role, .compact .shop[data-mode='strip'] .uc-dw { display: none; }
+.compact .ready-box { width: 5.2rem; align-self: stretch; display: grid; gap: 0.1rem; }
+.compact .ready-btn { height: auto; min-height: 2.9rem; border-width: 0.6rem 0.9rem; border-image-width: 0.6rem 1rem; }
+.compact .ready-btn span { font-size: 1.25rem; }
+.compact .ready-btn.on span { font-size: 1.05rem; }
+.compact .foe-ready { font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+/* the squad panel: a sheet over the top half */
+.compact .sqpanel { left: max(0.4rem, env(safe-area-inset-left)); right: max(0.4rem, env(safe-area-inset-right)); width: auto; top: var(--c-row); max-height: 46vh; max-height: calc(var(--vh, 1vh) * 46); padding: 0.6rem 0.7rem; z-index: 5; }
+.compact .phint { bottom: calc(var(--c-foot) + 4rem + env(safe-area-inset-bottom)); font-size: 0.86rem; max-width: calc(100vw - 1rem); white-space: normal; text-align: center; }
+/* landscape: columns at the sides, the panel a drawer on the right */
+@media (orientation: landscape) {
+  body.compact { --c-foot: 4.2rem; --c-row: var(--hud-under); }
+  body.compact:has(.topbar) .shell .corner { top: var(--hud-under); flex-direction: column; }
+  .compact .notices { left: 4rem; max-width: calc(100vw - 8.5rem); }
+  .compact .ptools { top: var(--hud-under); bottom: auto; flex-direction: column; max-height: calc(100vh - var(--hud-under) - var(--c-foot) - 1rem); }
+  .compact .btn.pt { min-height: 2.5rem; }
+  .compact .stash { right: 3.1rem; top: var(--hud-under); bottom: auto; }
+  .compact .stash-fly { top: 3rem; bottom: auto; }
+  .compact .sqpanel { left: auto; width: min(22rem, 46vw); top: var(--hud-under); bottom: calc(var(--c-foot) + 0.5rem); max-height: none; right: 3.4rem; }
+}

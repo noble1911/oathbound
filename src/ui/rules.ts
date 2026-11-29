@@ -347,6 +347,7 @@ function page(id: TabId): string {
           <dt>Drag on your ground</dt><dd>Box-select squads (<kbd>Shift</kbd>-click adds or removes one; <kbd>Ctrl</kbd>+<kbd>A</kbd> all). Drag one of them to move the group (squads locked in place stay, unless your Muster moves cover them all)</dd>
           <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>Undo the last move, formation, deploy or equip of this round</dd>
           <dt><kbd>T</kbd></dt><dd>March routes and timings</dd>
+          <dt><kbd>V</kbd></dt><dd>Plan on the 2D board or the 3D field</dd>
           <dt><kbd>Esc</kbd></dt><dd>Cancel placing · deselect</dd>
           <dt>The actions on the left</dt><dd>Everything you can do right now, each with its key: nothing selected, a selection, or a unit being placed</dd>
           <dt><kbd>U</kbd></dt><dd>Level up the selected squad</dd>

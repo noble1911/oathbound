@@ -8,6 +8,7 @@
 // behind the menu afterwards and fades a live battle in over the backdrop (src/ui/title-battle.ts); a
 // screen that needs the renderer waits with a "Raising the battlefield" note.
 import './style.css';
+import { watchDevice } from './ui/device.ts';
 import type { Intent, LordId, Replay, Seat, UnitType } from './sim/types.ts';
 import { Net, type NetStatus } from './net/client.ts';
 import type { AiLevel, BattleClock, ClientMsg, RoomView } from './net/protocol.ts';
@@ -576,6 +577,7 @@ class App {
   }
 }
 
+watchDevice();
 const app = new App();
 const params = new URLSearchParams(location.search);
 const dev = params.get('dev') as DevRoute | null;

@@ -386,9 +386,20 @@ export class Engine {
   cancel(a: Animator): void {
     this.animators.delete(a);
   }
+  /**
+   * Suspended: draw nothing at all, whatever wakes it, until resumed (another view covers the canvas: the 2D
+   * planning board, src/ui/board-scene.ts). Resuming draws the current state once.
+   */
+  setSuspended(on: boolean): void {
+    if (this.suspended === on) return;
+    this.suspended = on;
+    if (on) this.sleep();
+    else this.wake();
+  }
+  private suspended = false;
   wake(): void {
     this.quiet = 0;
-    if (this.awake || this.disposed || this.hidden) return;
+    if (this.awake || this.disposed || this.hidden || this.suspended) return;
     this.awake = true;
     this.last = performance.now();
     this.renderer.setAnimationLoop(() => this.tick());
