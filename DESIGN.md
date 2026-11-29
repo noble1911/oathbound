@@ -500,7 +500,10 @@ area skills against infantry) and re-gears every round.
 - **Targeting and routes** (`src/sim/route.ts`, 2026-11-29). "Nearest" is the real walk, not the straight line: a
   ground squad reckons an enemy across the river by the best way over (wading anywhere at half speed, a ford at 80%,
   a bridge at full speed), and it walks that route, along its bank to the crossing, then straight over. It never wades
-  along the river. Fliers take the straight line.
+  along the river. Fliers take the straight line. A marching squad at a bridge or ford files over it: its soldiers'
+  places across the march are squeezed onto the crossing (`funnelX`), and it re-forms on the far bank; a squad wider
+  than the bridge no longer sends its outer files wading beside it. Soldiers already fighting go straight for their
+  enemy, water or not.
 - **Sight and the siege of an open side.** A squad only goes for enemy squads within **30 m of walking** (`SIGHT`; a
   ranged squad: its range + 3 m if that is more). With none in sight it marches on the enemy Keep, and once within
   36 m of it, it **besieges it during the fight**: every 30 s of siege a squad deals its end-of-round Keep damage

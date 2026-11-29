@@ -64,6 +64,8 @@ export const RAIDER_AGGRO = 600;
 export const SIGHT = 3000;
 /** A squad at the enemy Keep deals its whole end-of-round Keep damage (squadKeepDamage) every SIEGE_TICKS of siege. */
 export const SIEGE_TICKS = 600;
+/** How far from the water (cm) a squad at a crossing starts and stops filing over it (Battle.funnelX). */
+const FUNNEL = 600;
 /** Soldiers with nothing in sight besiege the Keep once they are this close to it (cm). */
 const SIEGE_ZONE = 3600;
 /** Lord stances (LordStance in types.ts): a Lord told to hold or to follow is tethered to a spot. He chases only what
@@ -812,6 +814,21 @@ class Battle {
     const g = this.own(side, w[0], w[1]);
     return [g[0] - x, g[1] - y];
   }
+  /**
+   * A marching squad whose centre is at a bridge or ford files over it: each soldier's spot across the march is
+   * squeezed onto the crossing (inside its edges by a body), so the outer files do not wade beside it. The squad
+   * re-forms on the far bank. Mirror-exact: the crossings are mirror-closed and the clamp is symmetric.
+   */
+  funnelX(b: BSquad, x: number, radius: number): number {
+    if (b.ay < RIVER_Y0 - FUNNEL || b.ay > RIVER_Y1 + FUNNEL) return x;
+    for (const c of this.cross) {
+      if (b.ax < c.x0 || b.ax >= c.x1) continue;
+      const lo = c.x0 + radius, hi = c.x1 - 1 - radius;
+      return lo > hi ? (c.x0 + c.x1 - 1) >> 1 : x < lo ? lo : x > hi ? hi : x;
+    }
+    return x;
+  }
+
   /** Is this soldier (its squad has nothing in sight) close enough to the enemy Keep to besiege it? */
   siegeReady(s: Sol): boolean {
     const k = this.keeps[1 - s.side].pos;
@@ -1456,7 +1473,7 @@ class Battle {
           const via = flier ? null : this.detour(s.side, s.x, s.y, b.t2x, b.t2y);
           if (via) { dx = via[0]; dy = via[1]; }
         } else if (!b.macro && !b.summon && this.siegeReady(s)) { this.marchSoldier(s, true); continue; }
-        else if (!b.engaged) { dx = b.ax + s.ox - s.x; dy = b.ay + s.oy - s.y; }
+        else if (!b.engaged) { dx = (flier ? b.ax + s.ox : this.funnelX(b, b.ax + s.ox, s.st.radius)) - s.x; dy = b.ay + s.oy - s.y; }
         else if (b.macro) {
           dx = idiv(b.macro.c2x - (2 * s.x - (FIELD_W - 1)), 2); dy = idiv(b.macro.c2y - (2 * s.y - (FIELD_H - 1)), 2);
           const via = flier ? null : this.detour(s.side, s.x, s.y, b.macro.c2x, b.macro.c2y);

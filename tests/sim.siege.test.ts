@@ -53,6 +53,40 @@ describe('routes over the river', () => {
   });
 });
 
+describe('crossing a bridge', () => {
+  it('a squad wider than the bridge files over it instead of its outer files wading beside it', () => {
+    const seed = twoBridges();
+    const br = genTerrain(seed).features.filter((f) => f.kind === 'bridge');
+    const b0 = br.find((f) => f.x < 4000)!;
+    const onBridge = (x: number): boolean => br.some((f) => x >= f.x && x < f.x + f.w);
+    for (const [unit, formation] of [['militia', 'wide'], ['knights', 'wide']] as const) {
+      const s = newMatch(seed, ['marshal', 'marshal']);
+      for (const seat of [0, 1] as Seat[]) {
+        const p = s.players[seat];
+        p.gold = 9999;
+        p.deployLimit = 99;
+        for (const u of [unit, 'knights'] as const) if (!p.unlocked.includes(u)) p.unlocked.push(u);
+      }
+      const x = b0.x + (b0.w >> 1);
+      expect(applyIntent(s, 0, { t: 'deploy', unit, pos: [x, 3400], formation }).ok).toBe(true);
+      // the enemy stands off to the side, so nothing is fought on the bridge
+      expect(applyIntent(s, 1, { t: 'deploy', unit: 'knights', pos: [x + 1500, 9000] }).ok).toBe(true);
+      const d = decodeReplay(simulateBattle(s).replay), n = d.soldierCount;
+      const id = s.players[0].squads[1].id;
+      let inRiver = 0, wet = 0;
+      d.replay.soldiers.forEach((o, i) => {
+        if (o.side !== 0 || o.squad !== id) return;
+        for (let k = 0; k < d.frameCount; k++) {
+          const y = d.y[k * n + i], xx = d.x[k * n + i];
+          if (d.hp[k * n + i] > 0 && y >= RIVER_Y0 && y <= RIVER_Y1) { inRiver++; if (!onBridge(xx)) wet++; }
+        }
+      });
+      expect(inRiver).toBeGreaterThan(0);
+      expect(wet * 100).toBeLessThan(inRiver * 15);
+    }
+  });
+});
+
 describe('the siege of an open side', () => {
   /** Seat 0 splits two Knights left and two right; seat 1 puts four Knights and its Lord on (world) right. */
   function openSide(): MatchState {
