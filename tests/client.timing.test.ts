@@ -2,10 +2,10 @@
 // terrain, the move order is always legal on the server, mirror / group placement stay in the zone,
 // and "sync by speed" makes melee squads reach the river together.
 import { describe, expect, it } from 'vitest';
-import { applyIntent, deployZone, inDeployZone, newMatch, overlappingSquad } from '../src/sim/match.ts';
+import { applyIntent, inDeployZone, newMatch, overlappingSquad, onDeployGrid, squadTiles, squadHalf, DEPLOY_GRID } from '../src/sim/match.ts';
 import { genTerrain } from '../src/sim/terrain.ts';
 import { UNITS } from '../src/sim/data/units.ts';
-import { TICK_HZ } from '../src/sim/constants.ts';
+import { TICK_HZ, mirrorPos } from '../src/sim/constants.ts';
 import { frontLine, groupPlace, marchOf, mirrorPlace, planMoves, snapPos, syncBySpeed, type Placed } from '../src/ui/timing.ts';
 import type { MatchState, Seat, Squad, UnitType, Vec2 } from '../src/sim/types.ts';
 
@@ -44,7 +44,8 @@ describe('march preview', () => {
 });
 
 describe('placement helpers', () => {
-  const army = [sq(1, 'knights', [1000, 3000]), sq(2, 'militia', [2000, 3000]), sq(3, 'cavaliers', [3000, 3000]), sq(4, 'pikemen', [6999, 3000])];
+  // squads stand on the deploy grid (the server puts them there)
+  const army = [sq(1, 'knights', [1000, 3000]), sq(2, 'militia', [2000, 3000]), sq(3, 'cavaliers', [3000, 3000]), sq(4, 'pikemen', [6999, 3000])].map((q) => ({ ...q, pos: snapPos(q.pos, q, 0) }));
 
   it('orders moves so the server accepts every one (a mirror swaps squads)', () => {
     const s = match(army);
@@ -55,33 +56,41 @@ describe('placement helpers', () => {
 
   it('moves a group inside the zone with no overlaps', () => {
     const group = army.slice(0, 3);
-    const out = groupPlace(group, [army[3]!], 0, [-5000, 4000], 100)!;
+    const out = groupPlace(group, [army[3]!], 0, [-5000, 4000])!;
     expect(out.size).toBe(3);
     const placed = [...out].map(([id, p]) => ({ ...army.find((q) => q.id === id)!, pos: p.pos }));
     for (const q of placed) {
       expect(inDeployZone(0, q.pos)).toBe(true);
       expect(overlappingSquad([...placed, army[3]!], q.type, q.pos, q.id)).toBeNull();
-      expect(q.pos[0] % 100 === 0 || q.pos[0] === deployZone(0).x1).toBe(true);
+      expect(onDeployGrid(0, q.type, q.formation, q.pos)).toBe(true);
     }
     const s = match(army);
     for (const i of planMoves(army, out, 0)) expect(applyIntent(s, 0, i).ok).toBe(true);
   });
 
-  it('snaps to the grid inside the zone', () => {
-    expect(snapPos([1234, 3999], 100, 0)).toEqual([1200, 3900]);
-    expect(snapPos([1234, 1251], 50, 0)).toEqual([1250, 1250]);
-    expect(snapPos([1234, 1251], 0, 0)).toEqual([1234, 1251]);
+  it('snaps to the deploy grid: whole 2 m tiles, inside the grid, mirrored for seat 1', () => {
+    // a 1x1 Lord centres on a tile, a 2-wide squad on a tile line
+    expect(snapPos([1234, 1251], { type: 'lord' }, 0)).toEqual([1300, 1300]);
+    expect(squadTiles('golem').w).toBe(2);
+    expect(snapPos([1234, 1251], { type: 'golem' }, 0)).toEqual([1200, 1200]);
+    // never past the grid's edge: the rectangle stays inside
+    const [hw, hh] = squadHalf('golem');
+    expect(snapPos([0, 99999], { type: 'golem' }, 0)).toEqual([DEPLOY_GRID.x0 + hw, DEPLOY_GRID.y1 - hh]);
+    expect(snapPos(mirrorPos([1234, 1251]), { type: 'lord' }, 1)).toEqual(mirrorPos([1300, 1300]));
+    for (const p of [[1234, 1251], [7777, 3999], [200, 400]] as Vec2[]) expect(onDeployGrid(0, 'militia', 'wide', snapPos(p, { type: 'militia', formation: 'wide' }, 0))).toBe(true);
   });
 
   it('syncs melee squads so they reach the river together, the slowest in front', () => {
-    const group = [sq(1, 'knights', [2000, 2000]), sq(2, 'cavaliers', [2600, 2000]), sq(3, 'militia', [3400, 2000])];
-    const r = syncBySpeed(group, [], 0, 'marshal', terrain, [], 0)!;
+    // militia in a wide line: two tiles deep like the knights, so both may stand on the front row
+    const group = [sq(1, 'knights', [2000, 2000]), sq(2, 'cavaliers', [2600, 2000]), { ...sq(3, 'militia', [3400, 2000]), formation: 'wide' as const }];
+    const r = syncBySpeed(group, [], 0, 'marshal', terrain, [])!;
     expect(r).not.toBeNull();
     const at = (id: number) => r.spots.get(id)!.pos;
     // knights (2.2 m/s) stand furthest forward, cavaliers (6.4 m/s) furthest back
-    expect(at(1)[1]).toBeGreaterThan(at(3)[1]);
+    expect(at(1)[1]).toBeGreaterThanOrEqual(at(3)[1]);
     expect(at(3)[1]).toBeGreaterThan(at(2)[1]);
     const secs = group.map((q) => marchOf({ ...q, pos: at(q.id) }, 'marshal', 0, terrain, [], frontLine(0, [])).river!.sec);
+    // within a tile's march of each other (squads stand on whole 2 m tiles)
     expect(Math.max(...secs) - Math.min(...secs)).toBeLessThan(1);
     const s = match(group);
     for (const i of planMoves(group, r.spots as Map<number, Placed>, 0)) expect(applyIntent(s, 0, i).ok).toBe(true);

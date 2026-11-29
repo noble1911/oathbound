@@ -84,7 +84,7 @@ describe('formation: timing', () => {
   it('Sync by speed holds a squad further back when its formation makes it faster', () => {
     const run = (f: Formation) => {
       const group = [sq(1, 'knights', undefined, [2000, 2000]), sq(2, 'militia', f, [5500, 2000])];
-      return syncBySpeed(group, [], 0, null, terrain, [], 0)!.spots.get(2)!.pos[1];
+      return syncBySpeed(group, [], 0, null, terrain, [])!.spots.get(2)!.pos[1];
     };
     const faster = buildStats({ type: 'militia', level: 1, items, formation: 'deep' }, null).speed - buildStats({ type: 'militia', level: 1, items, formation: 'wide' }, null).speed;
     // seat 0's front edge is the high y: held back = lower y

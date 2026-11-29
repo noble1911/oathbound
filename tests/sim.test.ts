@@ -150,7 +150,7 @@ describe('match rules', () => {
     expect(r).toEqual({ ok: false, error: 'deployment limit reached' });
     // The Marshal gets 6 points: Militia weigh 1 each, so six in all, and then a Cavalier (2) no longer fits.
     s.players[1].gold = 10000;
-    for (let i = 0; i < 4; i++) expect(applyIntent(s, 1, { t: 'deploy', unit: 'militia', pos: [1000 + i * 1200, 9000] }).ok).toBe(true);
+    for (let i = 0; i < 4; i++) expect(applyIntent(s, 1, { t: 'deploy', unit: 'militia', pos: [1000 + i * 1200, 10000] }).ok).toBe(true);
     expect(s.players[1].deploysUsed).toBe(5);
     expect(applyIntent(s, 1, { t: 'deploy', unit: 'cavaliers', pos: [2000, 10500] })).toEqual({ ok: false, error: 'not enough deploy points left for that unit' });
     expect(applyIntent(s, 1, { t: 'deploy', unit: 'militia', pos: [5500, 10500] }).ok).toBe(true);

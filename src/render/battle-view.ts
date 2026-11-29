@@ -14,6 +14,7 @@ import { SquadPlates, type PlateState } from './plates.ts';
 import { BattlePlayback, type NumberMode, type PlaybackHooks } from './battle-playback.ts';
 import { RangeRing, type RangeRingHandle } from './range-ring.ts';
 import { GhostMarks, type GhostMark } from './ghost-marks.ts';
+import { TileMarks, type TileTone } from './tile-marks.ts';
 import { TEAM_COLORS } from './crowd/archetypes.ts';
 import { UNITS, formationGrid, hasFormation } from '../sim/data/units.ts';
 import { makeTransforms, type BattleSource, type KeepInfo, type ReplaySoldier, type SoldierTransforms, type Terrain } from './battle-source.ts';
@@ -140,6 +141,7 @@ export class BattleView {
     this.vfx = new Vfx(this.engine, (x, z) => this.field.heightAt(x, z));
     this.plates = new SquadPlates(this.engine);
     this.engine.scene.add(this.ghostMarks.mesh);
+    this.engine.scene.add(this.tileMarks.mesh);
     this.camera.home(this.seat);
     this.camera.snap();
     if (opts.artManifest) {
@@ -226,6 +228,7 @@ export class BattleView {
   private zoneBack: [THREE.Vector3[], THREE.Vector3[]] = [1, -1].map((sg) => [-30, -15, 0, 15, 30].flatMap((x) => [new THREE.Vector3(x, 0.5, 54 * sg), new THREE.Vector3(x, 0.5, 46 * sg)])) as [THREE.Vector3[], THREE.Vector3[]];
 
   private ghostMarks = new GhostMarks();
+  private tileMarks = new TileMarks();
 
   /**
    * Extend the planning home view to a far edge (field y in cm, e.g. the enemy ghosts' front line or
@@ -245,11 +248,23 @@ export class BattleView {
   // ------------------------------------------------------------------ planning
 
   /** Deploy-zone overlay (glow + optional grid). Switches the camera to RTS control. */
-  setPlanning(p: { visible: boolean; seat?: 0 | 1; grid?: boolean; bothSides?: boolean }): void {
+  setPlanning(p: { visible: boolean; seat?: 0 | 1; grid?: boolean | number; bothSides?: boolean }): void {
     this.planning = p.visible ? { seat: p.seat ?? this.seat } : null;
     this.field.setPlanning({ seat: this.seat, ...p });
     if (p.visible && !this.playback) this.camera.setMode('rts');
     this.engine.wake();
+  }
+
+  /**
+   * The deploy-grid tiles under squads (planning): `pos` field cm of the rectangle's centre, `w` / `d` metres across
+   * (x) and deep (y); 'own' draws in `owner`'s team colour. [] clears them. Wakes the loop only when they change.
+   */
+  setTileMarks(marks: { pos: [number, number]; w: number; d: number; tone: TileTone }[], owner: 0 | 1 = this.seat): void {
+    const list = marks.map((m) => {
+      const w = fieldToWorld(m.pos[0], m.pos[1]);
+      return { x: w.x, y: this.field.heightAt(w.x, w.z), z: w.z, w: m.w, d: m.d, tone: m.tone };
+    });
+    if (this.tileMarks.set(list, new THREE.Color(TEAM_COLORS[owner]).multiplyScalar(1.4))) this.engine.wake();
   }
 
   /** Show squads standing in formation (planning). Replaces any battle playback. */
@@ -466,6 +481,7 @@ export class BattleView {
     this.stopBattle();
     this.army = null;
     this.ghostMarks.set([]);
+    this.tileMarks.set([], new THREE.Color());
     this.field.setPlanning({ visible: false });
     this.planning = null;
     // (a backdrop draws no see-through silhouettes: `ghosts: false`)
@@ -629,6 +645,8 @@ export class BattleView {
     this.plates.dispose();
     this.ghostMarks.mesh.removeFromParent();
     this.ghostMarks.dispose();
+    this.tileMarks.mesh.removeFromParent();
+    this.tileMarks.dispose();
     this.camera.dispose();
     this.field.dispose();
     this.engine.dispose();

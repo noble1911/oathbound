@@ -121,13 +121,22 @@ which units to unlock, what to deploy and where, which item to take and who wear
   - **Selling is not a way round it:** an older squad refunds nothing, so selling and rebuying it costs the full price,
     deploy points, its levels and (until re-equipped) its items.
   - The rule is the same for both seats (`tests/sim.relocation.test.ts`).
-- Squads may not overlap: each has a ground footprint (`squadFootprint`: one circle per unit, the half-length of its
-  wide line at Lv5 size plus a body radius, so a change of formation or a level-up never makes it overlap), and a deploy
-  or move onto another of your squads is refused ("overlaps another squad").
+- **The deploy grid.** Squads are placed on a grid of **2 m tiles** covering the deploy zone (38 × 18 tiles,
+  `DEPLOY_GRID` / `DEPLOY_TILE` in `src/sim/match.ts`). Each squad takes a rectangle of whole tiles (`squadTiles(type,
+  formation)`: the ground its formation needs at its Lv5 size, so a level-up never outgrows it), its centre is the
+  rectangle's centre, and two squads of a player never share a tile: a deploy or move onto another of your squads is
+  refused ("overlaps another squad"). The server snaps any spot it is sent to the nearest grid spot for that shape
+  (`snapToGrid`); the client already sends grid spots. The grid is laid out in each seat's own frame, so the two sides
+  are exact mirror images. Planning draws the tile lines (G hides them) and every squad's own rectangle, so where one
+  squad's ground ends and the next begins is always visible; the squad being placed shows green or red tiles.
+  - A type's wide and deep rectangles have the same odd/even size each way, so **a change of formation keeps the
+    centre**: the rectangle grows or shrinks around it. The new tiles must be free and inside the grid. A squad that
+    may move steps to the nearest ground that fits (`{t:'move', formation}` moves and re-forms in one intent); a squad
+    locked in place keeps its formation until its neighbours make room.
 
 ## 3. Units (squads)
 
-The battlefield is continuous (not a grid): **80 m wide (x) × 120 m long (y)**.
+The battlefield is continuous (only placement uses the 2 m deploy grid, §2): **80 m wide (x) × 120 m long (y)**.
 - Player 0 deploys in y ∈ [4, 40] and their Keep is at y = 0.
 - Player 1 deploys in y ∈ [80, 116] and their Keep is at y = 120.
 - The field is **mirrored** for fairness: player 1's terrain is player 0's rotated 180°.
@@ -153,8 +162,8 @@ A squad is N identical soldiers with shared orders. Each soldier has its own HP 
 
 - **Formation (`Formation`, `{t:'formation'}`, `formationGrid` / `formationOf` in `src/sim/data/units.ts`).** Every squad
   of three or more soldiers stands in one of two formations. It replaced rotation (facing), is chosen per squad in
-  planning or on deploy, is **free at any time, also for a squad locked in place** (rotation was free too, and the
-  footprint is the same for both), and lasts from round to round. Squads of one or two (and the Lord) have none.
+  planning or on deploy, is **free at any time, also for a squad locked in place** (rotation was free too; the new
+  shape needs its tiles free, §2), and lasts from round to round. Squads of one or two (and the Lord) have none.
   - **Deep** (the default): a block, one file wide for up to 3 soldiers, two for up to 8, three for up to 16, then
     four. It is the squad exactly as its numbers describe it: a player who never touches the control changes nothing.
   - **Wide:** a line of one rank for up to 6 soldiers, two for up to 16, then three. Spread out, it takes

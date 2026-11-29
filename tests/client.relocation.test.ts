@@ -2,7 +2,7 @@
 // src/ui/timing.ts): what may be dragged, what Mirror / Sync / group moves leave in place, and that every move the
 // client plans is one the sim accepts in order.
 import { describe, expect, it } from 'vitest';
-import { applyIntent, newMatch, MUSTER_MOVES } from '../src/sim/match.ts';
+import { applyIntent, newMatch, MUSTER_MOVES, onDeployGrid } from '../src/sim/match.ts';
 import { UNITS } from '../src/sim/data/units.ts';
 import { groupPlace, planMoves, type Placed } from '../src/ui/timing.ts';
 import { DEFAULT_FORMATION, formationIntent, formationOf, otherFormation } from '../src/ui/formation.ts';
@@ -49,7 +49,7 @@ describe('locked squads', () => {
     expect(dragRefusal(me(s), 10, 2)).toMatch(/Locked in place since round 1\. Its formation is still free to change; take Muster/);
   });
 
-  it('a locked squad changes formation freely and stays put; a group drag leaves pinned squads exactly in place, snap on', () => {
+  it('a locked squad changes formation freely and stays put; a group drag leaves pinned squads exactly in place, on the grid', () => {
     const s = round2();
     const home = [...at(s, 10).pos];
     // the formation is not a move: no relocation, no lock refusal, and the squad keeps its exact spot
@@ -61,10 +61,10 @@ describe('locked squads', () => {
     expect(applyIntent(s, 0, formationIntent(10, DEFAULT_FORMATION))).toEqual({ ok: true });
     expect(at(s, 10).formation).toBeUndefined();
     const group = [at(s, 10), at(s, 11), at(s, 20)];
-    const out = groupPlace(group, s.players[0].squads.filter((q) => !group.includes(q)), 0, [300, 0], 100, new Set([10, 11]))!;
+    const out = groupPlace(group, s.players[0].squads.filter((q) => !group.includes(q)), 0, [300, 0], new Set([10, 11]))!;
     expect(out.get(10)!.pos).toEqual(at(s, 10).pos);
     expect(out.get(11)!.pos).toEqual(at(s, 11).pos);
-    expect(out.get(20)!.pos[0] % 100).toBe(0);
+    expect(onDeployGrid(0, at(s, 20).type, at(s, 20).formation, out.get(20)!.pos)).toBe(true);
     for (const r of send(s, out)) expect(r).toEqual({ ok: true });
   });
 

@@ -12,7 +12,7 @@ import { factionOfLord } from '../sim/data/factions.ts';
 import type { RoomView } from '../net/protocol.ts';
 import { UNITS } from '../sim/data/units.ts';
 import { LORDS, lordAuraRing } from '../sim/data/lords.ts';
-import { deployPointsText, inDeployZone, levelUpCost, sellRefund, ARMY_CAP, MAX_SQUAD_LEVEL, LORD_XP_LEVELS, MAX_LORD_LEVEL, overlappingSquad, freeSpotNear, canMuster, squadHome, squadLocked, MUSTER_MOVES } from '../sim/match.ts';
+import { deployPointsText, inDeployZone, levelUpCost, sellRefund, ARMY_CAP, MAX_SQUAD_LEVEL, LORD_XP_LEVELS, MAX_LORD_LEVEL, overlappingSquad, freeSpotNear, onDeployGrid, canMuster, squadHome, squadLocked, MUSTER_MOVES } from '../sim/match.ts';
 import { SLOT_UNLOCK_LEVEL } from '../sim/data/items.ts';
 import { sound } from '../audio.ts';
 import { playLordLine } from '../audio/voice.ts';
@@ -148,7 +148,7 @@ export class PlanningScreen {
         <button class="btn pt pt-mirror" data-tip="Mirror your formation left to right">${icon('mirror')}<small>Mirror</small></button>
         <button class="btn pt pt-sync">${icon('sync')}<small>Sync</small></button>
         <button class="btn pt pt-timing" aria-pressed="false" data-tip="March routes: every squad's path, with the seconds to the river and to where the enemy's front stood last round [T]. The seconds under each plate are always on.">${icon('route')}<small>Routes</small></button>
-        <button class="btn pt pt-snap" aria-pressed="false">${icon('grid')}<small>Snap</small></button>
+        <button class="btn pt pt-snap" aria-pressed="false">${icon('grid')}<small>Grid</small></button>
       </div>
       <aside class="stash"><button class="icon stash-tab" aria-expanded="false" data-tip="Stash: the items you hold [B]">${icon('bag')}<em class="badge"></em></button><div class="stash-fly panel"><header>${icon('bag')}<b>Stash</b><small></small><button class="icon close stash-x" data-tip="Close [B]">${icon('close')}</button></header><div class="stash-grid"></div><p class="stash-hint">Drag items onto a squad or its slots. Drag here to unequip.</p></div></aside>
       <div class="bottom">
@@ -172,7 +172,7 @@ export class PlanningScreen {
     $(this.tools, '.pt-mirror').addEventListener('click', () => this.mirror());
     $(this.tools, '.pt-sync').addEventListener('click', () => this.syncSpeed());
     $(this.tools, '.pt-timing').addEventListener('click', () => this.toggleRoutes());
-    $(this.tools, '.pt-snap').addEventListener('click', () => this.toggleSnap());
+    $(this.tools, '.pt-snap').addEventListener('click', () => this.toggleGrid());
     this.readyBox = $(this.root, '.ready-box');
     this.notices = $(this.root, '.notices');
     this.hint = $(this.root, '.phint');
@@ -233,6 +233,7 @@ export class PlanningScreen {
     const fMine = mine.faction ?? (mine.lord ? factionOfLord(mine.lord) : null);
     const fFoe = foe.faction ?? (foe.lord ? factionOfLord(foe.lord) : null);
     this.scene.setFactions(mySeat === 0 ? [fMine, fFoe] : [fFoe, fMine]);
+    this.scene.setGridLines(this.gridLines());
     this.scene.showDeployZone(this.me && !this.me.ready ? mySeat : null);
     this.drawArmy();
 
@@ -1035,10 +1036,33 @@ export class PlanningScreen {
   private applyFormations(want: Map<number, Formation>): boolean {
     const me = this.me;
     if (!me || me.ready || !want.size) return false;
-    for (const [id, f] of want) this.pendForm.set(id, f);
+    // The grid (DESIGN §2): the new shape takes other tiles around the same centre. Where they are not free, a squad
+    // that may move steps to the nearest ground that fits; a squad locked in place keeps its formation.
+    const out: Intent[] = [];
+    const blocked: string[] = [];
+    let shown = this.squadsShown();
+    for (const [id, f] of want) {
+      const sq = shown.find((q) => q.id === id);
+      if (!sq) continue;
+      const fits = onDeployGrid(this.seat, sq.type, f, sq.pos) && !overlappingSquad(shown, sq.type, sq.pos, id, f);
+      let pos: Vec2 | null = null;
+      if (!fits) {
+        const rm = this.relocMe();
+        const spot = rm && !dragRefusal(rm, id, this.round) ? freeSpotNear(shown, this.seat, sq.type, sq.pos, id, f) : null;
+        if (!spot) { blocked.push(unitName(sq.type, me.lord)); continue; }
+        pos = spot;
+        this.pend.set(id, { pos });
+      }
+      this.pendForm.set(id, f);
+      out.push(pos ? { t: 'move', squad: id, pos, formation: f } : formationIntent(id, f));
+      shown = this.squadsShown();
+    }
+    if (blocked.length) this.refuse(`No room for that formation: ${blocked.join(', ')} ${blocked.length === 1 ? 'is' : 'are'} locked in place and the tiles around ${blocked.length === 1 ? 'it are' : 'them are'} taken`);
+    if (!out.length) return false;
     this.drawArmy();
     this.renderPanel();
-    for (const [id, f] of want) this.intent(formationIntent(id, f));
+    this.syncRange();
+    for (const i of out) this.intent(i);
     return true;
   }
 
@@ -1109,21 +1133,18 @@ export class PlanningScreen {
 
   // ---------------------------------------------------------------- formation tools, undo
 
-  /** Grid snap in cm (0 = off; 50 or 100), shared with the settings popover. */
-  private snapStep(): number {
-    const v = Number(store.get('plan.snap') ?? 0);
-    return v === 50 || v === 100 ? v : 0;
+  /** Are the deploy grid's tile lines drawn? (Squads always stand on the grid and their tiles are always shown.) */
+  private gridLines(): boolean {
+    return store.get('plan.gridLines') !== '0';
   }
 
-  private toggleSnap(): void {
-    const on = this.snapStep();
-    const last = Number(store.get('plan.snapLast') ?? 100) === 50 ? 50 : 100;
-    store.set('plan.snap', String(on ? 0 : last));
-    if (on) store.set('plan.snapLast', String(on));
+  private toggleGrid(): void {
+    const on = !this.gridLines();
+    store.set('plan.gridLines', on ? '1' : '0');
     sound.click();
-    toast(on ? 'Grid snap off' : `Grid snap ${last === 50 ? '0.5' : '1'} m`, 'info', 1300);
+    toast(on ? 'Grid lines on' : 'Grid lines off: squads still land on the grid', 'info', 1300);
+    this.scene.setGridLines(on);
     this.renderTools();
-    if (this.drag) this.preview();
   }
 
   private toggleRoutes(): void {
@@ -1278,7 +1299,7 @@ export class PlanningScreen {
       return this.refuse(this.sel.size >= 2 ? 'Sync needs two or more melee squads in the selection' : 'Sync needs two or more melee squads');
     }
     const ids = new Set(group.map((q) => q.id));
-    const r = syncBySpeed(group, shown.filter((q) => !ids.has(q.id)), this.seat, me.lord, v.terrain, this.foes, this.snapStep());
+    const r = syncBySpeed(group, shown.filter((q) => !ids.has(q.id)), this.seat, me.lord, v.terrain, this.foes);
     if (!r) return this.refuse('No room to stagger them');
     if (!this.moveSquads(r.spots, 'sync by speed')) {
       toast(`Already in step: they reach the river at ${r.sec.toFixed(1)} s`, 'info', 1800);
@@ -1292,7 +1313,7 @@ export class PlanningScreen {
     this.select(null, false, group.map((q) => q.id));
   }
 
-  /** The formation bar: undo, mirror, sync, timing routes, grid snap. */
+  /** The formation bar: undo, mirror, sync, timing routes, grid lines. */
   private renderTools(): void {
     const me = this.me;
     const bar = this.tools;
@@ -1300,7 +1321,7 @@ export class PlanningScreen {
       bar.classList.add('hidden');
       return;
     }
-    const snap = this.snapStep();
+    const snap = this.gridLines();
     const locked = me.squads.some((q) => squadLocked(q, this.round));
     const key = [this.undos.length, this.undos[this.undos.length - 1]?.label, me.ready, this.routesOn, snap, this.sel.size, locked].join('|');
     if (bar.dataset.key === key) return;
@@ -1317,10 +1338,9 @@ export class PlanningScreen {
     b('.pt-sync').dataset.tip = `Sync by speed: stagger ${this.sel.size >= 2 ? 'the selected' : 'all your'} melee squads in depth so they reach the river together. The slowest stands at the front edge; the fast ones are held back.${locked ? ' Squads locked in place keep their spots unless your Muster moves cover them all.' : ''}`;
     b('.pt-timing').classList.toggle('on', this.routesOn);
     b('.pt-timing').setAttribute('aria-pressed', String(this.routesOn));
-    b('.pt-snap').classList.toggle('on', !!snap);
-    b('.pt-snap').setAttribute('aria-pressed', String(!!snap));
-    $(bar, '.pt-snap small').textContent = snap ? `${snap / 100} m` : 'Snap';
-    b('.pt-snap').dataset.tip = snap ? `Grid snap is on (${snap / 100} m): squads land on the grid, so a formation can be rebuilt exactly [G]` : 'Snap placement to a grid, so a formation can be rebuilt exactly [G]. Settings picks 0.5 m or 1 m.';
+    b('.pt-snap').classList.toggle('on', snap);
+    b('.pt-snap').setAttribute('aria-pressed', String(snap));
+    b('.pt-snap').dataset.tip = `Squads stand on a grid of 2 m tiles, each on its own tiles. ${snap ? 'Hide' : 'Show'} the tile lines [G]`;
   }
 
   // ---------------------------------------------------------------- march preview
@@ -1450,7 +1470,7 @@ export class PlanningScreen {
     on(window, 'pointermove', (e: PointerEvent) => this.move(e));
     on(window, 'pointerup', (e: PointerEvent) => this.up(e));
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e), { capture: true });
-    on(window, 'oathbound:snap', () => this.renderTools());
+    on(window, 'oathbound:snap', () => { this.scene.setGridLines(this.gridLines()); this.renderTools(); });
     on(c, 'pointerleave', () => {
       if (!this.drag && !this.itemDrag) {
         this.scene.setHovered(null);
@@ -1588,11 +1608,11 @@ export class PlanningScreen {
   /** Re-place the dragged group for its current offset, and show it there. */
   private placeGroup(d: Extract<Drag, { kind: 'group' }>): void {
     const shown = this.me!.squads;
-    const bodies = d.ids.map((id) => ({ id, type: shown.find((q) => q.id === id)!.type, pos: d.base.get(id)!.pos }));
+    const bodies = d.ids.map((id) => { const q = this.shownSquad(id) ?? shown.find((x) => x.id === id)!; return { id, type: q.type, formation: q.formation, pos: d.base.get(id)!.pos }; });
     const others = this.squadsShown().filter((q) => !d.base.has(q.id));
     // relocation (DESIGN §2): a drag leaves locked squads in place (unless the Muster's moves cover them all)
     const pins = d.pinned;
-    d.out = groupPlace(bodies, others, this.seat, d.delta, this.snapStep(), pins);
+    d.out = groupPlace(bodies, others, this.seat, d.delta, pins);
     const stay = pins.size ? ` · <span class="lockn">${icon('lock')}${pins.size} locked stay in place</span>` : '';
     this.hint.innerHTML = `${d.out ? '' : '<b class="bad">No room for the group here</b> · '}<b>${d.ids.length} squad${d.ids.length > 1 ? 's' : ''}</b>${stay} · <kbd>Esc</kbd> cancel`;
     this.hint.classList.add('on');
@@ -1660,7 +1680,7 @@ export class PlanningScreen {
       }
     }
     if (d.kind === 'move' || this.overCanvas) d.moved = true;
-    if (g) d.pos = inDeployZone(this.seat, g) ? snapPos(g, this.snapStep(), this.seat) : g;
+    if (g) d.pos = g;
     if (d.kind === 'move') this.scene.setHidden(d.id);
     this.preview();
   }
@@ -1718,14 +1738,15 @@ export class PlanningScreen {
     }
     const type = d.kind === 'place' ? d.unit : this.squad(d.id)!.type;
     const lvl = d.kind === 'place' ? 1 : this.squad(d.id)!.level;
-    const at = this.spot(type, d.pos, d.kind === 'move' ? d.id : -1);
-    const inZone = inDeployZone(this.seat, d.pos);
-    const why = !inZone ? 'Outside your deploy zone' : !at ? 'No room here: each squad needs its own ground' : d.kind === 'place' ? this.blocked(d.unit) : null;
-    const valid = !why;
-    const pos = at ?? d.pos;
-    this.dragSpot = at;
-    // the ghost stands in the formation it will have: a dragged squad its own, a new one wide unless R flipped it
+    // the ghost stands in the formation it will have: a dragged squad its own, a new one deep unless R flipped it
     const form = d.kind === 'place' ? d.formation : formationOf(this.shownSquad(d.id) ?? this.squad(d.id)!);
+    const at = this.spot(type, d.pos, d.kind === 'move' ? d.id : -1, form);
+    const inZone = inDeployZone(this.seat, d.pos);
+    const why = !inZone ? 'Outside your deploy zone' : !at ? 'No room here: each squad needs its own tiles' : d.kind === 'place' ? this.blocked(d.unit) : null;
+    const valid = !why;
+    // on the grid: the ghost jumps tile to tile; where it may not land it shows on the tiles nearest the pointer
+    const pos = at ?? (inZone ? snapPos(d.pos, { type, formation: form }, this.seat) : d.pos);
+    this.dragSpot = at;
     this.scene.setPreview({ type, lord: type === 'lord' ? me.lord : null, seat: this.seat, pos, formation: form, valid });
     const s = soldierStats(type, lvl, me.lord);
     this.scene.setRange({ pos, range: s.range, minRange: s.minRange, aura: type === 'lord' && me.lord ? lordAuraRing(LORDS[me.lord].ability) : null });
@@ -1736,16 +1757,17 @@ export class PlanningScreen {
   }
 
   /**
-   * Where a squad dropped at `pos` actually lands: there, or the nearest free ground when it would
-   * overlap another squad (squads may not share ground). Null when outside the zone or nothing is
-   * free within a few metres.
+   * Where a squad dropped at `pos` actually lands: on the grid tiles nearest it, or the nearest free tiles when
+   * those are taken (squads never share a tile). Null when outside the zone or nothing is free within a few metres.
    */
-  private spot(type: Squad['type'], pos: Vec2, ignoreId: number): Vec2 | null {
+  private spot(type: Squad['type'], pos: Vec2, ignoreId: number, formation?: Formation): Vec2 | null {
     const me = this.me;
     if (!me || !inDeployZone(this.seat, pos)) return null;
     const squads = this.squadsShown();
-    if (!overlappingSquad(squads, type, pos, ignoreId)) return pos;
-    const near = freeSpotNear(squads, this.seat, type, pos, ignoreId);
+    const f = formation ?? (ignoreId >= 0 ? this.shownSquad(ignoreId)?.formation : undefined);
+    const at = snapPos(pos, { type, formation: f }, this.seat);
+    if (!overlappingSquad(squads, type, at, ignoreId, f)) return at;
+    const near = freeSpotNear(squads, this.seat, type, pos, ignoreId, f);
     return near && Math.hypot(near[0] - pos[0], near[1] - pos[1]) <= 900 ? near : null;
   }
 
@@ -1792,7 +1814,7 @@ export class PlanningScreen {
         const sq = this.squad(d.id);
         const at = this.spot(sq?.type ?? 'lord', d.pos, d.id);
         if (!inDeployZone(this.seat, d.pos)) this.refuse('outside deploy zone');
-        else if (!at) this.refuse('No room there: each squad needs its own ground');
+        else if (!at) this.refuse('No room there: each squad needs its own tiles');
         else {
           sound.drop();
           this.moveSquads(new Map([[d.id, { pos: at }]]), `move ${sq ? unitName(sq.type, this.me?.lord ?? null) : 'squad'}`);
@@ -1831,8 +1853,8 @@ export class PlanningScreen {
       return;
     }
     if (!inDeployZone(this.seat, pos)) return this.refuse('outside deploy zone');
-    const at = this.spot(u, pos, -1);
-    if (!at) return this.refuse('No room there: each squad needs its own ground');
+    const at = this.spot(u, pos, -1, formation);
+    if (!at) return this.refuse('No room there: each squad needs its own tiles');
     sound.deploy();
     playLordLine(this.me?.lord, 'deploy', { delay: 0.15 });
     this.undoDeploy(u);
@@ -1935,7 +1957,7 @@ export class PlanningScreen {
       this.toggleRoutes();
     } else if (k === 'g' && !e.shiftKey) {
       e.stopPropagation();
-      this.toggleSnap();
+      this.toggleGrid();
     } else if (k === 'b' && !e.shiftKey) {
       e.stopPropagation();
       this.openStash(!this.stashOpen());

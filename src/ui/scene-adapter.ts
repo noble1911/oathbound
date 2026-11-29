@@ -146,6 +146,8 @@ export interface SceneAdapter {
   /** The squad (own or ghost) under the pointer. */
   squadAt(clientX: number, clientY: number): { id: number; ghost: boolean } | null;
   showDeployZone(seat: Seat | null): void;
+  /** Draw the deploy grid's tile lines in the zone (on by default). Squads stand on the grid either way. */
+  setGridLines(on: boolean): void;
   /** Squads drawn solid (the viewer's army; spectators: both armies). */
   setArmy(squads: SquadVisual[]): void;
   /** The enemy's last-round army, drawn as translucent ghosts. Null hides them. */

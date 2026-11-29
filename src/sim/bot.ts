@@ -31,7 +31,7 @@ import { beatenBy, classBeats } from './data/wheel.ts';
 import { UNITS, formationOf, hasFormation } from './data/units.ts';
 import { itemPower, legendaryFits, wheelClassOf } from './loot.ts';
 import { beatsClass } from './data/wheel.ts';
-import { ARMY_CAP, MAX_SQUAD_LEVEL, MUSTER_MOVES, applyIntent, canMuster, income, deployWeight, deployZone, freeSpotNear, levelUpCost, relocationsLeft, slotOpen, squadFootprint, squadHome, squadLocked, viewFor } from './match.ts';
+import { ARMY_CAP, MAX_SQUAD_LEVEL, MUSTER_MOVES, applyIntent, canMuster, income, deployWeight, deployZone, freeSpotNear, levelUpCost, relocationsLeft, slotOpen, snapToGrid, squadFootprint, squadHome, squadLocked, viewFor } from './match.ts';
 import { hash } from './rng.ts';
 import type { BotStrategy, Formation, Item, KingdomUnit, LordId, MatchState, PlayerState, Seat, Slot, Squad, SquadType, Tag, UnitType, Vec2, WheelClass } from './types.ts';
 
@@ -723,7 +723,8 @@ function applyLayout(s: MatchState, seat: Seat, layout: Map<number, Vec2>, reloc
     const next: Squad[] = [];
     for (const q of todo) {
       const w = layout.get(q.id)!;
-      const pos: Vec2 = seat === 0 ? w : mirrorPos(w);
+      // the layout is in cm: the squad goes to the grid spot nearest it
+      const pos: Vec2 = snapToGrid(seat, q.type, q.formation, seat === 0 ? w : mirrorPos(w));
       if (q.pos[0] === pos[0] && q.pos[1] === pos[1]) continue;
       if (!applyIntent(s, seat, { t: 'move', squad: q.id, pos }).ok) next.push(q);
     }
@@ -732,7 +733,7 @@ function applyLayout(s: MatchState, seat: Seat, layout: Map<number, Vec2>, reloc
   }
   for (const q of todo) {
     const w = layout.get(q.id)!;
-    const spot = freeSpotNear(p.squads, seat, q.type, seat === 0 ? w : mirrorPos(w), q.id);
+    const spot = freeSpotNear(p.squads, seat, q.type, seat === 0 ? w : mirrorPos(w), q.id, q.formation);
     if (spot) applyIntent(s, seat, { t: 'move', squad: q.id, pos: spot });
   }
 }
@@ -987,7 +988,12 @@ function formations(s: MatchState, seat: Seat, KN: BotKnobs, threats: Threat[]):
     const def = UNITS[q.type as UnitType];
     const melee = def.range <= 400 && !def.traits.includes('healer');
     const want: Formation = melee ? (all > 0 && splash >= all * WIDE_VS_SPLASH ? 'wide' : 'deep') : all > 0 && raid >= all * DEEP_VS_RAIDERS ? 'deep' : 'wide';
-    if (formationOf(q) !== want) applyIntent(s, seat, { t: 'formation', squad: q.id, formation: want });
+    if (formationOf(q) === want) continue;
+    if (applyIntent(s, seat, { t: 'formation', squad: q.id, formation: want }).ok) continue;
+    // No room for the new shape where it stands: a squad that may move steps to the nearest ground that fits it.
+    if (squadLocked(q, s.round)) continue;
+    const spot = freeSpotNear(s.players[seat].squads, seat, q.type, q.pos, q.id, want);
+    if (spot) applyIntent(s, seat, { t: 'move', squad: q.id, pos: spot, formation: want });
   }
 }
 

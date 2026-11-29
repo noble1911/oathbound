@@ -1,7 +1,7 @@
 // The server over real sockets, with the real v2 simulation (skipped while src/sim is not importable).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PlayerView, Vec2 } from '../src/sim/types.ts';
-import { FACTIONS, LORDS } from '../src/sim/index.ts';
+import { FACTIONS, LORDS, snapToGrid } from '../src/sim/index.ts';
 import type { RoomView } from '../src/net/protocol.ts';
 import { connect, makeRoom, sleep, type Client } from './server-helpers.ts';
 
@@ -136,20 +136,24 @@ describe('real sim', () => {
     await chores(guest, gv.view!);
     const g = guest.last!;
     const before = g.view!.you!.squads.length;
-    // a distinctive spot in seat 1's half
-    const pos: Vec2 = [1234, 9876];
-    guest.send({ t: 'intent', intent: { t: 'deploy', unit: g.view!.you!.unlocked[0], pos, formation: 'deep' } });
+    // a distinctive spot in seat 1's half (on the deploy grid: the server snaps every spot to it)
+    const unit = g.view!.you!.unlocked[0];
+    const pos: Vec2 = snapToGrid(1, unit, 'deep', [1234, 9876]);
+    const to: Vec2 = snapToGrid(1, unit, 'deep', [2234, 10876]);
+    const at = (p: Vec2) => `${p[0]},${p[1]}`;
+    guest.send({ t: 'intent', intent: { t: 'deploy', unit, pos, formation: 'deep' } });
     const after = await guest.wait('room', (m) => (m.room.view?.you?.squads.length ?? 0) > before);
-    const mine = after.room.view!.you!.squads.find((s) => s.pos[0] === 1234);
+    const mine = after.room.view!.you!.squads.find((s) => s.pos[0] === pos[0] && s.pos[1] === pos[1]);
     expect(mine).toBeTruthy();
-    guest.send({ t: 'intent', intent: { t: 'move', squad: mine!.id, pos: [1235, 9877] } });
-    await guest.wait('room', (m) => !!m.room.view?.you?.squads.some((q) => q.pos[0] === 1235 && q.pos[1] === 9877));
+    guest.send({ t: 'intent', intent: { t: 'move', squad: mine!.id, pos: to } });
+    await guest.wait('room', (m) => !!m.room.view?.you?.squads.some((q) => q.pos[0] === to[0] && q.pos[1] === to[1]));
     guest.send({ t: 'chat', text: 'flush' });
     await host.wait('chat', (m) => m.text === 'flush');
     await spec.wait('chat', (m) => m.text === 'flush');
     for (const c of [host, spec]) {
       const text = c.raw.join('\n');
-      expect(text).not.toMatch(/1234,9876|1235,9877/);
+      expect(text).not.toContain(at(pos));
+      expect(text).not.toContain(at(to));
       expect(text).not.toContain(`"id":${mine!.id},"owner":1`);
       for (const raw of c.raw) {
         const m = JSON.parse(raw);
@@ -160,7 +164,7 @@ describe('real sim', () => {
         if (m.room.me.spectator) expect(m.room.view.you).toBeNull();
       }
     }
-    expect(guest.raw.join('\n')).toMatch(/1235,9877/);
+    expect(guest.raw.join('\n')).toContain(at(to));
     for (const c of [...all, spec]) c.close();
   }, 30_000);
 

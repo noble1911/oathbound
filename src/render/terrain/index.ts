@@ -35,8 +35,8 @@ export interface PlanningOverlay {
   visible: boolean;
   /** The seat whose zone is highlighted (default 0). */
   seat?: 0 | 1;
-  /** Show the fine placement grid inside the zone. */
-  grid?: boolean;
+  /** The deploy grid's tile lines inside the zone: true / 1 full, a fraction dimmer, false / 0 none. */
+  grid?: boolean | number;
   /** Also show the other seat's zone (dimmer). */
   bothSides?: boolean;
 }
@@ -283,7 +283,7 @@ export class Battlefield {
     if (!p.visible) this.planTarget.set(0, 0, 0);
     else {
       const other = p.bothSides ? 0.4 : 0;
-      this.planTarget.set(seat === 0 ? 1 : other, seat === 1 ? 1 : other, p.grid ? 1 : 0);
+      this.planTarget.set(seat === 0 ? 1 : other, seat === 1 ? 1 : other, typeof p.grid === 'number' ? p.grid : p.grid ? 1 : 0);
     }
     this.engine.wake();
   }

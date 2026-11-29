@@ -473,7 +473,8 @@ export type Intent =
    * a relocation is left this round (PlayerState.moveLimit; see relocationsLeft in match.ts). Moving it back to where
    * it stood gives the move back.
    */
-  | { t: 'move'; squad: number; pos: Vec2 }
+  /** Move a squad; with `formation`, it changes formation at the same time (to fit the new ground: squadTiles). */
+  | { t: 'move'; squad: number; pos: Vec2; formation?: Formation }
   /** Set a squad's formation (Formation). Free, any number of times, also for a locked squad. Refused for the Lord and for squads of one or two. */
   | { t: 'formation'; squad: number; formation: Formation }
   /**

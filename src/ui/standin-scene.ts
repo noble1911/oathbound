@@ -501,6 +501,10 @@ export class StandInScene implements SceneAdapter {
     return best;
   }
 
+  setGridLines(_on: boolean): void {
+    // the stand-in draws no tile lines (squads still land on the grid)
+  }
+
   showDeployZone(seat: Seat | null): void {
     this.wake();
     if (seat === null) {
@@ -582,7 +586,7 @@ export class StandInScene implements SceneAdapter {
     const put = (ring: THREE.Mesh, s: SquadVisual | null) => {
       ring.visible = !!s && this.mode === 'planning';
       if (!s) return;
-      // the squad's ground (match.ts squadFootprint): the same circle wide or deep, what its neighbours keep clear of
+      // roughly the squad's ground (match.ts squadFootprint: the larger half of its tile rectangle); the engine draws the tiles
       const r = squadFootprint(s.type) / 100;
       ring.scale.set(r, 1, r);
       ring.position.set(wx(s.pos[0]), 0.08, wz(s.pos[1]));

@@ -1,7 +1,7 @@
 // The QA-pass rules: deploy footprints, slot unlocks + usable loot, stalemates and points, comeback, AI levels.
 import { describe, expect, it } from 'vitest';
 import {
-  newMatch, applyIntent, simulateBattle, applyBattle, nextRound, viewFor, botPlan, freeSpotNear, squadFootprint,
+  newMatch, applyIntent, simulateBattle, applyBattle, nextRound, viewFor, botPlan, freeSpotNear, squadHalf, DEPLOY_TILE,
   overlappingSquad, usableSlots, comebackFor, roundOutcomeText, SLOT_UNLOCK_LEVEL, POINTS_MARGIN, CATCHUP_GOLD, CATCHUP_PER_ROUND,
   CATCHUP_PER_DEFICIT, UNDERDOG_DEFICIT, MAX_BATTLE_TICKS, mirrorPos, UNITS, decodeReplay,
 } from '../src/sim/index.ts';
@@ -34,16 +34,16 @@ describe('deploy footprints', () => {
     const s = newMatch(7, ['warden', 'marshal']);
     expect(applyIntent(s, 0, { t: 'deploy', unit: 'berserkers', pos: [4000, 2000] }).ok).toBe(true);
     const r = applyIntent(s, 0, { t: 'deploy', unit: 'berserkers', pos: [4100, 2050] });
-    expect(r).toEqual({ ok: false, error: 'overlaps another squad: each squad needs its own ground' });
+    expect(r).toEqual({ ok: false, error: 'overlaps another squad: each squad needs its own tiles' });
     expect(s.players[0].gold).toBe(150); // nothing was charged
-    // exactly touching footprints are fine
-    const gap = squadFootprint('berserkers') * 2;
+    // exactly touching rectangles are fine
+    const gap = squadHalf('berserkers')[0] * 2;
     expect(applyIntent(s, 0, { t: 'deploy', unit: 'berserkers', pos: [4000 - gap, 2000] }).ok).toBe(true);
     const [lord, a, b] = s.players[0].squads;
     expect(applyIntent(s, 0, { t: 'move', squad: b.id, pos: [a.pos[0] + 10, a.pos[1]] }).ok).toBe(false);
     expect(applyIntent(s, 0, { t: 'move', squad: lord.id, pos: [4000, 2100] }).ok).toBe(false);
     // a squad may move onto (part of) its own old spot
-    expect(applyIntent(s, 0, { t: 'move', squad: a.id, pos: [a.pos[0] + 50, a.pos[1]] }).ok).toBe(true);
+    expect(applyIntent(s, 0, { t: 'move', squad: a.id, pos: [a.pos[0] + DEPLOY_TILE, a.pos[1]] }).ok).toBe(true);
     // the enemy's squads never block (they are on the other half anyway)
     expect(overlappingSquad(s.players[1].squads, 'militia', [4000, 2000])).toBe(null);
   });
@@ -442,7 +442,7 @@ describe('AI difficulty levels', () => {
   it('hard sets its new squads into formation each round; every squad keeps its own ground', () => {
     const s = planned('hard', 5, 5);
     for (const p of s.players) {
-      for (const q of p.squads) expect(overlappingSquad(p.squads, q.type, q.pos, q.id)).toBe(null);
+      for (const q of p.squads) expect(overlappingSquad(p.squads, q.type, q.pos, q.id, q.formation)).toBe(null);
     }
   });
 

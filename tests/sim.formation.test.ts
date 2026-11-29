@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_FORMATION, UNITS, WIDE_AREA_PCT, WIDE_MELEE_PCT, formationOf, UNIT_TYPES, applyBattle, applyIntent, botPlan, decodeReplay, forceReady, formationGrid, hasFormation, mirrorPos, newMatch, nextRound,
-  overlappingSquad, replayHash, simulateBattle, squadFootprint, squadLocked, squadSizeAt, viewFor,
+  overlappingSquad, replayHash, simulateBattle, squadFootprint, squadLocked, squadSizeAt, viewFor, squadTiles, squadHalf, freeSpotNear, DEPLOY_TILE,
 } from '../src/sim/index.ts';
 import { buildStats } from '../src/sim/battle.ts';
 import type { LordId, MatchState, Seat, Squad, UnitType, Vec2 } from '../src/sim/types.ts';
@@ -60,22 +60,46 @@ describe('formation: the grid', () => {
     }
   });
 
-  it('a footprint is one circle per unit, whatever the formation: a change never overlaps a neighbour', () => {
+  it('a squad takes a rectangle of 2 m tiles per formation, holding its Lv5 grid; both shapes share a centre', () => {
     for (const u of UNIT_TYPES) {
       const n = squadSizeAt(u, 5), sp = UNITS[u].radius * 2 + 50;
-      const half = (c: number): number => Math.trunc(((c - 1) * sp) / 2) + UNITS[u].radius;
-      expect(squadFootprint(u)).toBeGreaterThanOrEqual(half(formationGrid(n, 'wide').cols));
-      expect(squadFootprint(u)).toBeGreaterThanOrEqual(half(formationGrid(n, 'deep').rows));
+      const span = (c: number): number => (c - 1) * sp + 2 * UNITS[u].radius;
+      for (const f of ['wide', 'deep'] as const) {
+        const t = squadTiles(u, f), g = formationGrid(n, hasFormation(u) ? f : 'deep');
+        expect(t.w * DEPLOY_TILE).toBeGreaterThanOrEqual(span(g.cols));
+        expect(t.h * DEPLOY_TILE).toBeGreaterThanOrEqual(span(g.rows));
+      }
+      // same odd/even size both ways: a change of formation never moves the centre off the grid
+      const w = squadTiles(u, 'wide'), d = squadTiles(u, 'deep');
+      expect(Math.abs(w.w - d.w) % 2).toBe(0);
+      expect(Math.abs(w.h - d.h) % 2).toBe(0);
     }
+    expect(squadTiles('lord')).toEqual({ w: 1, h: 1 });
+    expect(squadTiles('militia', 'wide').w).toBeGreaterThan(squadTiles('militia', 'deep').w);
+  });
+
+  it('a change of formation keeps the centre and needs its new tiles free: a free squad may step aside, a locked one may not', () => {
     const s = setup(['marshal', 'warden'], [['militia', 'militia'], ['knights']]);
     const [a, b] = [sq(s, 0, 0), sq(s, 0, 1)];
-    // side by side, touching
-    const gap = 2 * squadFootprint('militia');
+    // side by side, touching while both are deep
+    const gap = squadHalf('militia', 'deep')[0] * 2;
+    expect(applyIntent(s, 0, { t: 'move', squad: a.id, pos: [3000, 2000] })).toEqual({ ok: true });
     expect(applyIntent(s, 0, { t: 'move', squad: b.id, pos: [a.pos[0] + gap, a.pos[1]] })).toEqual({ ok: true });
-    for (const f of ['deep', 'wide', 'deep'] as const) {
-      expect(applyIntent(s, 0, { t: 'formation', squad: a.id, formation: f })).toEqual({ ok: true });
-      expect(overlappingSquad(s.players[0].squads, a.type, a.pos, a.id)).toBeNull();
-    }
+    expect(b.pos).toEqual([a.pos[0] + gap, a.pos[1]]);
+    // the wide line is wider: no room for it there
+    const r = applyIntent(s, 0, { t: 'formation', squad: a.id, formation: 'wide' });
+    expect(r.ok).toBe(false);
+    expect((r as { error: string }).error).toContain('no room for that formation');
+    expect(formationOf(a)).toBe('deep');
+    // a move that carries the formation: the squad re-forms on free ground
+    const to = freeSpotNear(s.players[0].squads, 0, a.type, a.pos, a.id, 'wide')!;
+    expect(applyIntent(s, 0, { t: 'move', squad: a.id, pos: to, formation: 'wide' })).toEqual({ ok: true });
+    expect(formationOf(a)).toBe('wide');
+    expect(a.pos).toEqual(to);
+    for (const q of s.players[0].squads) expect(overlappingSquad(s.players[0].squads, q.type, q.pos, q.id, q.formation)).toBeNull();
+    // and back to deep in place: a smaller shape always fits
+    expect(applyIntent(s, 0, { t: 'formation', squad: a.id, formation: 'deep' })).toEqual({ ok: true });
+    expect(a.pos).toEqual(to);
   });
 });
 
@@ -201,7 +225,8 @@ describe('formation: what it does in battle', () => {
         botPlan(s, 1, 'normal', 2);
         for (const seat of [0, 1] as Seat[]) {
           applyIntent(s, seat, { t: 'unready' });
-          s.players[seat].squads.forEach((q, i) => { if (hasFormation(q.type)) expect(applyIntent(s, seat, { t: 'formation', squad: q.id, formation: (i + s.round + seat) % 2 ? 'deep' : 'wide' })).toEqual({ ok: true }); });
+          // (a squad with no room for the other shape keeps its own: the grid refuses it)
+          s.players[seat].squads.forEach((q, i) => { if (hasFormation(q.type)) applyIntent(s, seat, { t: 'formation', squad: q.id, formation: (i + s.round + seat) % 2 ? 'deep' : 'wide' }); });
           applyIntent(s, seat, { t: 'ready' });
         }
         const out = simulateBattle(s);

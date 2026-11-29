@@ -10,7 +10,7 @@ import { modsOf, rollLoot } from './loot.ts';
 import { genTerrain } from './terrain.ts';
 import type {
   BattleEnd, BattleResult, Comeback, EnemyView, Intent, IntentResult, Item, LordId, MatchState, PlayerState, PlayerView, RoundOutcome, RoundSummary, Seat, Slot,
-  FactionId, LordStance, Squad, SquadType, UnitClass, UnitType, Vec2,
+  FactionId, Formation, LordStance, Squad, SquadType, UnitClass, UnitType, Vec2,
 } from './types.ts';
 
 export const START_GOLD = 300;
@@ -196,60 +196,133 @@ function newPlayer(seat: Seat): PlayerState {
   };
 }
 
-// ---------------------------------------------------------------- deploy footprints
+// ---------------------------------------------------------------- the deploy grid (DESIGN §2)
 
 /**
- * Ground radius (cm) a squad's formation covers: the half-extent of its soldier grid plus a body radius.
- * Two squads of one player may not overlap: centres must be at least footprint(a) + footprint(b) apart.
- * Mirrors the formation in battle.ts (formationGrid, spacing = 2 x radius + 50). It is one circle per unit type, sized
- * for the wide line (the longer of the two formations), so changing a squad's formation never makes it overlap.
+ * Squads are placed on a grid of DEPLOY_TILE (2 m) tiles covering the deploy zone. Each squad takes a rectangle of
+ * tiles (squadTiles: the ground its formation needs at its largest size, Lv5) and its centre is that rectangle's
+ * centre, so two squads of a player never share a tile. The grid is laid out in a seat's own frame (seat 0's
+ * coordinates; seat 1's are mirrorPos of them), which keeps the two sides exact mirror images.
+ *
+ * A type's wide and deep rectangles have the same odd/even size in each direction: a squad that changes formation
+ * keeps its centre (a locked squad turns without moving), only its rectangle grows or shrinks around it.
  */
-export function squadFootprint(type: SquadType): number {
-  // A Swarm squad grows as it levels (squadSizeAt): it reserves the ground of its largest size, so a level-up never
-  // makes it overlap a neighbour.
+export const DEPLOY_TILE = 200;
+/** The deploy grid in a seat's own frame (cm): 38 x 18 tiles. */
+export const DEPLOY_GRID = { x0: 200, x1: 7800, y0: 400, y1: 4000 } as const;
+export const GRID_COLS = (DEPLOY_GRID.x1 - DEPLOY_GRID.x0) / DEPLOY_TILE;
+export const GRID_ROWS = (DEPLOY_GRID.y1 - DEPLOY_GRID.y0) / DEPLOY_TILE;
+
+/** A squad's rectangle in tiles: `w` across the front (x), `h` deep (y). */
+export interface Tiles { w: number; h: number }
+const tileCache = new Map<string, Tiles>();
+function rawTiles(type: SquadType, f: Formation): [number, number] {
   const n = type === 'lord' ? 1 : squadSizeAt(type, MAX_SQUAD_LEVEL);
   const radius = type === 'lord' ? 65 : UNITS[type].radius;
-  const wide = formationGrid(n, 'wide'), deep = formationGrid(n, 'deep');
+  const g = formationGrid(n, f);
   const spacing = radius * 2 + 50;
-  return Math.trunc((Math.max(wide.cols, wide.rows, deep.rows) - 1) * spacing / 2) + radius;
+  const t = (k: number) => Math.max(1, Math.ceil(((k - 1) * spacing + 2 * radius) / DEPLOY_TILE));
+  return [t(g.cols), t(g.rows)];
+}
+/** The tiles a squad of `type` takes in `formation` (deep when absent, and always for a squad without the choice). */
+export function squadTiles(type: SquadType, formation?: Formation): Tiles {
+  const f: Formation = formation === 'wide' && hasFormation(type) ? 'wide' : 'deep';
+  const key = type + f;
+  let t = tileCache.get(key);
+  if (!t) {
+    const wide = hasFormation(type) ? rawTiles(type, 'wide') : rawTiles(type, 'deep');
+    const deep = rawTiles(type, 'deep');
+    // Match odd/even sizes (the smaller grows by one), so a change of formation never moves the centre.
+    for (const i of [0, 1]) if ((wide[i] - deep[i]) % 2) { if (wide[i] < deep[i]) wide[i]++; else deep[i]++; }
+    tileCache.set(type + 'wide', { w: wide[0], h: wide[1] });
+    tileCache.set(type + 'deep', { w: deep[0], h: deep[1] });
+    t = tileCache.get(key)!;
+  }
+  return t;
+}
+/** Half the extent (cm) of a squad's rectangle across (x) and along (y) the field. */
+export function squadHalf(type: SquadType, formation?: Formation): [number, number] {
+  const t = squadTiles(type, formation);
+  return [(t.w * DEPLOY_TILE) / 2, (t.h * DEPLOY_TILE) / 2];
+}
+/** A point in `seat`'s own frame (seat 0's coordinates). Its own inverse. */
+export function ownFrame(seat: Seat, p: Vec2): Vec2 {
+  return seat === 0 ? [p[0], p[1]] : mirrorPos(p);
+}
+/** Is `pos` a legal centre for a `type` squad of `seat` in `formation`: its rectangle on whole tiles, inside the grid? */
+export function onDeployGrid(seat: Seat, type: SquadType, formation: Formation | undefined, pos: Vec2): boolean {
+  if (!Array.isArray(pos) || !Number.isInteger(pos[0]) || !Number.isInteger(pos[1])) return false;
+  const [x, y] = ownFrame(seat, pos);
+  const [hw, hh] = squadHalf(type, formation);
+  const g = DEPLOY_GRID;
+  return x - hw >= g.x0 && x + hw <= g.x1 && y - hh >= g.y0 && y + hh <= g.y1 && (x - hw - g.x0) % DEPLOY_TILE === 0 && (y - hh - g.y0) % DEPLOY_TILE === 0;
+}
+/** Is a `type` squad's rectangle at `pos` (aligned or not) inside `seat`'s deploy grid? */
+function insideGrid(seat: Seat, type: SquadType, formation: Formation | undefined, pos: Vec2): boolean {
+  const [x, y] = ownFrame(seat, pos);
+  const [hw, hh] = squadHalf(type, formation);
+  const g = DEPLOY_GRID;
+  return x - hw >= g.x0 && x + hw <= g.x1 && y - hh >= g.y0 && y + hh <= g.y1;
+}
+/** The legal centre nearest `p` for a `type` squad of `seat` (on the grid, inside it; overlap not checked). */
+export function snapToGrid(seat: Seat, type: SquadType, formation: Formation | undefined, p: Vec2): Vec2 {
+  const [x, y] = ownFrame(seat, p);
+  const t = squadTiles(type, formation);
+  const g = DEPLOY_GRID;
+  const one = (v: number, lo: number, n: number, span: number) => {
+    const k = Math.min(n - span, Math.max(0, Math.round((v - lo - (span * DEPLOY_TILE) / 2) / DEPLOY_TILE)));
+    return lo + k * DEPLOY_TILE + (span * DEPLOY_TILE) / 2;
+  };
+  return ownFrame(seat, [one(x, g.x0, GRID_COLS, t.w), one(y, g.y0, GRID_ROWS, t.h)]);
 }
 
-/** The squad of `squads` (other than `ignoreId`) whose footprint a `type` squad at `pos` would overlap, if any. */
-export function overlappingSquad(squads: readonly Squad[], type: SquadType, pos: Vec2, ignoreId = -1): Squad | null {
-  const r = squadFootprint(type);
+/**
+ * The larger half-extent (cm) of a squad's rectangle in either formation: a rough radius for the bots' layouts and
+ * the client's spacing. Legality is the rectangles (overlappingSquad), not this.
+ */
+export function squadFootprint(type: SquadType): number {
+  const a = squadHalf(type, 'wide'), b = squadHalf(type, 'deep');
+  return Math.max(a[0], a[1], b[0], b[1]);
+}
+
+/**
+ * The squad of `squads` (other than `ignoreId`) whose rectangle a `type` squad at `pos` in `formation` would overlap,
+ * if any. Rectangles that only touch along an edge do not overlap.
+ */
+export function overlappingSquad(squads: readonly Squad[], type: SquadType, pos: Vec2, ignoreId = -1, formation?: Formation): Squad | null {
+  const [hw, hh] = squadHalf(type, formation);
   for (const q of squads) {
     if (q.id === ignoreId) continue;
-    const dx = q.pos[0] - pos[0], dy = q.pos[1] - pos[1], d = r + squadFootprint(q.type);
-    if (dx * dx + dy * dy < d * d) return q;
+    const [qw, qh] = squadHalf(q.type, q.formation);
+    if (Math.abs(q.pos[0] - pos[0]) < hw + qw && Math.abs(q.pos[1] - pos[1]) < hh + qh) return q;
   }
   return null;
 }
 
 /**
- * The nearest legal spot to `want` for a `type` squad of `seat` (inside the deploy zone, overlapping nothing),
- * searching outwards in 1 m square rings up to 40 m. Null if the zone is full. Deterministic.
+ * The legal spot nearest `want` for a `type` squad of `seat` in `formation` (on the deploy grid, overlapping nothing).
+ * Null if no spot is left. Deterministic, and the same for both seats in their own frames.
  */
-export function freeSpotNear(squads: readonly Squad[], seat: Seat, type: SquadType, want: Vec2, ignoreId = -1): Vec2 | null {
-  const z = deployZone(seat);
-  const cx = Math.min(z.x1, Math.max(z.x0, Math.trunc(want[0]))), cy = Math.min(z.y1, Math.max(z.y0, Math.trunc(want[1])));
-  const tryAt = (x: number, y: number): Vec2 | null => {
-    if (x < z.x0 || x > z.x1 || y < z.y0 || y > z.y1) return null;
-    return overlappingSquad(squads, type, [x, y], ignoreId) ? null : [x, y];
-  };
-  const sg = seat === 0 ? 1 : -1;
-  for (let ring = 0; ring <= 40; ring++) {
-    if (ring === 0) { const h = tryAt(cx, cy); if (h) return h; continue; }
-    // Walk the ring nearest-first: offsets sorted by |dx| + |dy|.
-    for (let k = 0; k <= ring; k++) {
-      for (const [dx, dy] of [[k, ring], [-k, ring], [k, -ring], [-k, -ring], [ring, k], [-ring, k], [ring, -k], [-ring, -k]]) {
-        // Seat 1 searches in the mirrored order, so both seats shift a blocked squad the same way relative to the
-        // enemy (the bots place through this: an unmirrored order gave seat 0 a small but real edge).
-        const h = tryAt(cx + sg * dx * 100, cy + sg * dy * 100);
-        if (h) return h;
-      }
+export function freeSpotNear(squads: readonly Squad[], seat: Seat, type: SquadType, want: Vec2, ignoreId = -1, formation?: Formation): Vec2 | null {
+  const t = squadTiles(type, formation);
+  const g = DEPLOY_GRID;
+  const [wx, wy] = ownFrame(seat, want);
+  let best: Vec2 | null = null;
+  let bd = Infinity;
+  for (let r = 0; r + t.h <= GRID_ROWS; r++) {
+    const y = g.y0 + r * DEPLOY_TILE + (t.h * DEPLOY_TILE) / 2;
+    for (let c = 0; c + t.w <= GRID_COLS; c++) {
+      const x = g.x0 + c * DEPLOY_TILE + (t.w * DEPLOY_TILE) / 2;
+      const d = (x - wx) * (x - wx) + (y - wy) * (y - wy);
+      // nearest first; ties go to the lower row, then the lower column (own frame), so both seats agree
+      if (d >= bd) continue;
+      const p = ownFrame(seat, [x, y]);
+      if (overlappingSquad(squads, type, p, ignoreId, formation)) continue;
+      best = p;
+      bd = d;
     }
   }
-  return null;
+  return best;
 }
 
 export function newMatch(seed: number, lords: [LordId, LordId] | null): MatchState {
@@ -270,7 +343,8 @@ function setLord(s: MatchState, seat: Seat, lord: LordId): void {
   p.lord = lord;
   p.faction = LORDS[lord].faction;
   if (lord === 'warden' || lord === 'ossuary') { p.keepMax = KEEP_HP + (lord === 'warden' ? WARDEN_KEEP_BONUS : OSSUARY_KEEP_BONUS); p.keepHp = p.keepMax; }
-  const pos: Vec2 = seat === 0 ? [3999, 1200] : mirrorPos([3999, 1200]);
+  // on the grid: a Lord takes one tile, the one just left of the centre line in his own frame
+  const pos: Vec2 = seat === 0 ? [3900, 1300] : mirrorPos([3900, 1300]);
   p.squads = [{ id: s.nextId++, owner: seat, type: 'lord', level: 1, pos, items: { weapon: null, armor: null, relic: null }, deployedRound: 0, spent: 0 }];
 }
 
@@ -378,6 +452,7 @@ export function concede(s: MatchState, seat: Seat): IntentResult {
 }
 
 const validFormation = (f: unknown): boolean => f === undefined || f === 'wide' || f === 'deep';
+export const OVERLAP_ERROR = 'overlaps another squad: each squad needs its own tiles';
 
 /** Validate and apply one intent for `seat`. Mutates `s` only when the result is ok. */
 export function applyIntent(s: MatchState, seat: Seat, intent: Intent): IntentResult {
@@ -438,14 +513,16 @@ export function applyIntent(s: MatchState, seat: Seat, intent: Intent): IntentRe
       if (p.faction && def.faction !== p.faction) return err('that unit belongs to another faction');
       if (!Array.isArray(intent.pos) || !inDeployZone(seat, intent.pos)) return err('outside deploy zone');
       if (!validFormation(intent.formation)) return err('unknown formation');
+      // On the grid: the squad's tiles nearest the spot asked for (clients send grid spots; anything else is snapped).
+      const at = snapToGrid(seat, intent.unit, intent.formation, intent.pos);
       if (p.deploysUsed + deployWeight(intent.unit) > p.deployLimit) return err(p.deploysUsed >= p.deployLimit ? 'deployment limit reached' : 'not enough deploy points left for that unit');
       if (p.squads.filter((q) => q.type !== 'lord').length >= ARMY_CAP) return err('army cap reached');
       if (p.gold < def.cost) return err('not enough gold');
-      if (overlappingSquad(p.squads, intent.unit, intent.pos)) return err('overlaps another squad: each squad needs its own ground');
+      if (overlappingSquad(p.squads, intent.unit, at, -1, intent.formation)) return err(OVERLAP_ERROR);
       p.gold -= def.cost;
       p.deploysUsed += deployWeight(intent.unit);
       const sq: Squad = {
-        id: s.nextId++, owner: seat, type: intent.unit, level: 1, pos: [intent.pos[0], intent.pos[1]],
+        id: s.nextId++, owner: seat, type: intent.unit, level: 1, pos: at,
         items: { weapon: null, armor: null, relic: null }, deployedRound: s.round, spent: def.cost,
       };
       if (intent.formation === 'wide' && hasFormation(intent.unit)) sq.formation = 'wide';
@@ -457,7 +534,10 @@ export function applyIntent(s: MatchState, seat: Seat, intent: Intent): IntentRe
       if (!sq) return err('no such squad');
       if (intent.formation !== 'wide' && intent.formation !== 'deep') return err('unknown formation');
       if (!hasFormation(sq.type)) return err(sq.type === 'lord' ? 'the Lord has no formation' : 'a squad of one or two has no formation');
-      // Free, also for a squad locked in place: the footprint is the same for both formations.
+      // Free, also for a squad locked in place: the centre stays (squadTiles), only the ground it takes changes, and
+      // that ground must be clear and inside the grid.
+      if (!insideGrid(seat, sq.type, intent.formation, sq.pos)) return err('no room for that formation here: it would leave the deploy grid');
+      if (overlappingSquad(p.squads, sq.type, sq.pos, sq.id, intent.formation)) return err('no room for that formation here: it would overlap another squad');
       if (intent.formation === 'wide') sq.formation = 'wide'; else delete sq.formation;
       return OK;
     }
@@ -465,17 +545,23 @@ export function applyIntent(s: MatchState, seat: Seat, intent: Intent): IntentRe
       const sq = p.squads.find((q) => q.id === intent.squad);
       if (!sq) return err('no such squad');
       if (!Array.isArray(intent.pos) || !inDeployZone(seat, intent.pos)) return err('outside deploy zone');
-      const stays = intent.pos[0] === sq.pos[0] && intent.pos[1] === sq.pos[1];
+      if (intent.formation !== undefined && (!validFormation(intent.formation) || !hasFormation(sq.type))) return err('unknown formation');
+      const form = intent.formation ?? sq.formation;
+      // A squad asked to stay where it stands stays (even off the grid); anything else goes to the grid spot nearest.
+      const same = intent.pos[0] === sq.pos[0] && intent.pos[1] === sq.pos[1];
+      const to: Vec2 = same ? [sq.pos[0], sq.pos[1]] : snapToGrid(seat, sq.type, form, intent.pos);
+      const stays = to[0] === sq.pos[0] && to[1] === sq.pos[1];
       // Relocation: a squad from an earlier round stays where it is, unless a relocation is left (Muster). Going
       // back to where it stood, or moving a squad that is already relocated again, uses no further relocation.
       if (!stays && squadLocked(sq, s.round)) {
         const home = squadHome(p, sq.id);
-        const back = !!home && home[0] === intent.pos[0] && home[1] === intent.pos[1];
+        const back = !!home && home[0] === to[0] && home[1] === to[1];
         const away = !!home && (home[0] !== sq.pos[0] || home[1] !== sq.pos[1]);
         if (!back && !away && relocationsLeft(p, s.round) <= 0) return err((p.moveLimit ?? 0) > 0 ? `all ${p.moveLimit} relocations of this round are used: move a squad back to free one` : LOCKED_ERROR);
       }
-      if (overlappingSquad(p.squads, sq.type, intent.pos, sq.id)) return err('overlaps another squad: each squad needs its own ground');
-      sq.pos = [intent.pos[0], intent.pos[1]];
+      if (overlappingSquad(p.squads, sq.type, to, sq.id, form)) return err(OVERLAP_ERROR);
+      sq.pos = to;
+      if (intent.formation !== undefined) { if (intent.formation === 'wide') sq.formation = 'wide'; else delete sq.formation; }
       return OK;
     }
     case 'stance': {

@@ -9,7 +9,7 @@
 // can know. It ignores the straggler gate and fights on the way, so it is a forecast, not a replay.
 import { AGGRO, T_FLIER, buildStats } from '../sim/battle.ts';
 import { FIELD_H, FIELD_W, TICK_HZ } from '../sim/constants.ts';
-import { deployZone, freeSpotNear, overlappingSquad, squadFootprint } from '../sim/match.ts';
+import { DEPLOY_GRID, deployZone, freeSpotNear, ownFrame, overlappingSquad, snapToGrid, squadHalf } from '../sim/match.ts';
 import { DIRS, MOVE_PCT, RIVER_Y0, RIVER_Y1, cellOf, navFor } from '../sim/terrain.ts';
 import type { Formation, Intent, LordId, Seat, Squad, SquadType, Terrain, Vec2 } from '../sim/types.ts';
 import { goesHome, moveAllowed, type RelocMe } from './relocation.ts';
@@ -153,17 +153,9 @@ export function marchOf(sq: MarchSquad, lord: LordId | null, seat: Seat, terrain
 
 // ---------------------------------------------------------------- placement helpers
 
-/** Round a position to a `step` cm grid (0 = off), staying inside the seat's deploy zone. */
-export function snapPos(p: Vec2, step: number, seat: Seat): Vec2 {
-  if (step <= 0) return p;
-  const z = deployZone(seat);
-  const one = (v: number, lo: number, hi: number) => {
-    let r = Math.round(v / step) * step;
-    if (r > hi) r -= step;
-    if (r < lo) r += step;
-    return Math.min(hi, Math.max(lo, r));
-  };
-  return [one(p[0], z.x0, z.x1), one(p[1], z.y0, z.y1)];
+/** The deploy-grid spot nearest `p` for squad `b` (its tiles, its formation): where the server would put it. */
+export function snapPos(p: Vec2, b: Pick<Squad, 'type'> & { formation?: Formation }, seat: Seat): Vec2 {
+  return snapToGrid(seat, b.type, b.formation, p);
 }
 
 /** Where a squad is put (squads always face the enemy; how they stand is their formation, never changed by a move). */
@@ -171,11 +163,13 @@ export interface Placed {
   pos: Vec2;
 }
 
-type Body = Pick<Squad, 'id' | 'type' | 'pos'>;
+type Body = Pick<Squad, 'id' | 'type' | 'pos'> & { formation?: Formation };
 
 /** A phantom squad standing on a target (for overlap checks against spots already handed out). */
-function phantom(id: number, type: SquadType, pos: Vec2): Squad {
-  return { id, owner: 0, type, level: 1, pos, items: { weapon: null, armor: null, relic: null }, deployedRound: 0, spent: 0 };
+function phantom(id: number, type: SquadType, pos: Vec2, formation?: Formation): Squad {
+  const q: Squad = { id, owner: 0, type, level: 1, pos, items: { weapon: null, armor: null, relic: null }, deployedRound: 0, spent: 0 };
+  if (formation === 'wide') q.formation = 'wide';
+  return q;
 }
 
 /**
@@ -189,16 +183,14 @@ export function settle(order: readonly Body[], want: Map<number, Placed>, others
   for (const b of order) {
     const w = want.get(b.id);
     if (!w) continue;
-    let pos = w.pos;
-    const z = deployZone(seat);
-    pos = [Math.min(z.x1, Math.max(z.x0, Math.round(pos[0]))), Math.min(z.y1, Math.max(z.y0, Math.round(pos[1])))];
-    if (overlappingSquad(taken, b.type, pos, b.id)) {
-      const near = freeSpotNear(taken, seat, b.type, pos, b.id);
+    let pos = snapPos(w.pos, b, seat);
+    if (overlappingSquad(taken, b.type, pos, b.id, b.formation)) {
+      const near = freeSpotNear(taken, seat, b.type, pos, b.id, b.formation);
       if (!near) return null;
       pos = near;
     }
     out.set(b.id, { pos });
-    taken.push(phantom(b.id, b.type, pos));
+    taken.push(phantom(b.id, b.type, pos, b.formation));
   }
   return out;
 }
@@ -207,14 +199,14 @@ export function settle(order: readonly Body[], want: Map<number, Placed>, others
  * A group moved by `delta`: relative positions kept, clamped so every centre stays in the deploy zone, snapped, and
  * settled clear of the squads outside the group.
  */
-export function groupPlace(all: readonly Body[], others: readonly Squad[], seat: Seat, delta: Vec2, snap: number, pinned?: ReadonlySet<number>): Map<number, Placed> | null {
+export function groupPlace(all: readonly Body[], others: readonly Squad[], seat: Seat, delta: Vec2, pinned?: ReadonlySet<number>): Map<number, Placed> | null {
   if (!all.length) return new Map();
   // pinned squads (locked in place, DESIGN §2) stay exactly where they stand, never snapped or nudged
   const stay = pinned?.size ? all.filter((b) => pinned.has(b.id)) : [];
   const group = stay.length ? all.filter((b) => !pinned!.has(b.id)) : all;
   const kept = new Map<number, Placed>(stay.map((b) => [b.id, { pos: [b.pos[0], b.pos[1]] as Vec2 }]));
   if (!group.length) return kept;
-  others = stay.length ? [...others, ...stay.map((b) => phantom(b.id, b.type, b.pos))] : others;
+  others = stay.length ? [...others, ...stay.map((b) => phantom(b.id, b.type, b.pos, b.formation))] : others;
   const raw = group.map((b) => [b.pos[0] + delta[0], b.pos[1] + delta[1]] as Vec2);
   // clamp the whole group into the zone (keeps the shape while it fits)
   const z = deployZone(seat);
@@ -231,7 +223,7 @@ export function groupPlace(all: readonly Body[], others: readonly Squad[], seat:
   const want = new Map<number, Placed>();
   group.forEach((b, i) => {
     const p = raw[i]!;
-    want.set(b.id, { pos: snapPos([Math.round(p[0] + sx), Math.round(p[1] + sy)], snap, seat) });
+    want.set(b.id, { pos: snapPos([Math.round(p[0] + sx), Math.round(p[1] + sy)], b, seat) });
   });
   // settle the group's leading edge first, so the squads that move into new ground keep their spots
   const fwd = seat === 0 ? 1 : -1;
@@ -242,11 +234,13 @@ export function groupPlace(all: readonly Body[], others: readonly Squad[], seat:
   return out;
 }
 
-/** Every squad mirrored left-right inside the deploy zone (the zone is symmetric about its centre line). */
+/** Every squad mirrored left-right inside the deploy grid (symmetric about its centre line: a grid spot maps to one). */
 export function mirrorPlace(squads: readonly Body[], seat: Seat): Map<number, Placed> {
-  const z = deployZone(seat);
   const out = new Map<number, Placed>();
-  for (const s of squads) out.set(s.id, { pos: [z.x0 + z.x1 - s.pos[0], s.pos[1]] });
+  for (const s of squads) {
+    const [x, y] = ownFrame(seat, s.pos);
+    out.set(s.id, { pos: ownFrame(seat, [DEPLOY_GRID.x0 + DEPLOY_GRID.x1 - x, y]) });
+  }
   return out;
 }
 
@@ -262,16 +256,16 @@ export function syncBySpeed(
   lord: LordId | null,
   terrain: Terrain,
   foes: readonly MarchFoe[],
-  snap: number,
 ): { spots: Map<number, Placed>; sec: number; early: { id: number; sec: number }[] } | null {
   if (!group.length) return null;
-  const z = deployZone(seat);
+  const g = ownFrame(seat, [DEPLOY_GRID.x0, DEPLOY_GRID.y0])[1], G = ownFrame(seat, [DEPLOY_GRID.x1, DEPLOY_GRID.y1])[1];
+  const z = { y0: Math.min(g, G), y1: Math.max(g, G) };
   const front = frontLine(seat, foes);
   const fwd = seat === 0 ? 1 : -1;
-  // a squad's centre may stand on the zone edge, but its soldiers spread a footprint around it
+  // a squad's centre stands half its rectangle inside the grid's edge
   const edge = (fp: number, forward: boolean) => (forward === (seat === 0) ? z.y1 - fp : z.y0 + fp);
   const riverAt = (b: (typeof group)[number], y: number) => marchOf({ ...b, pos: [b.pos[0], y] }, lord, seat, terrain, foes, front).river?.sec ?? Infinity;
-  const fp = (b: Body) => Math.min(600, squadFootprint(b.type));
+  const fp = (b: Body) => squadHalf(b.type, b.formation)[1];
   const atFront = group.map((b) => riverAt(b, edge(fp(b), true)));
   const T = Math.max(...atFront.filter(Number.isFinite));
   if (!Number.isFinite(T)) return null;
@@ -300,7 +294,7 @@ export function syncBySpeed(
         y = lo;
       }
     }
-    want.set(b.id, { pos: snapPos([b.pos[0], y], snap, seat) });
+    want.set(b.id, { pos: snapPos([b.pos[0], y], b, seat) });
   });
   // front squads settle first: they hold the line, the held-back ones fit around them
   const order = [...group].sort((p, q) => (want.get(q.id)!.pos[1] - want.get(p.id)!.pos[1]) * fwd || p.id - q.id);
@@ -328,7 +322,7 @@ export function planMoves(squads: readonly Squad[], targets: Map<number, Placed>
   const out: Intent[] = [];
   let guard = left.length * 3 + 8;
   while (left.length && guard-- > 0) {
-    const i = left.findIndex(([id, t]) => ok(id, t.pos) && !overlappingSquad(cur, byId.get(id)!.type, t.pos, id));
+    const i = left.findIndex(([id, t]) => ok(id, t.pos) && !overlappingSquad(cur, byId.get(id)!.type, t.pos, id, byId.get(id)!.formation));
     if (i >= 0) {
       const [id, t] = left.splice(i, 1)[0]!;
       const s = byId.get(id)!;
@@ -340,13 +334,13 @@ export function planMoves(squads: readonly Squad[], targets: Map<number, Placed>
     // on ground that is free now and that no remaining target needs
     const parkable = left.find(([oid]) => {
       const o = byId.get(oid)!;
-      return ok(oid, [o.pos[0] + 1, o.pos[1]]);
+      return ok(oid, [o.pos[0] + 2 * squadHalf(o.type, o.formation)[0], o.pos[1]]);
     });
     if (!parkable) break;
     const [id] = parkable;
     const s = byId.get(id)!;
-    const blockers = [...cur, ...left.map(([oid, t]) => phantom(-1 - oid, byId.get(oid)!.type, t.pos))];
-    const park = freeSpotNear(blockers, seat, s.type, s.pos, id) ?? freeSpotNear(cur, seat, s.type, s.pos, id);
+    const blockers = [...cur, ...left.map(([oid, t]) => phantom(-1 - oid, byId.get(oid)!.type, t.pos, byId.get(oid)!.formation))];
+    const park = freeSpotNear(blockers, seat, s.type, s.pos, id, s.formation) ?? freeSpotNear(cur, seat, s.type, s.pos, id, s.formation);
     if (!park) break;
     s.pos = park;
     out.push({ t: 'move', squad: id, pos: park });

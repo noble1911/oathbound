@@ -128,7 +128,7 @@ describe('Lord stance: the battle obeys it', () => {
   });
 
   it('hold: the Lord waits at his post until an enemy comes within HOLD_WATCH of it or his army has fallen, then joins the battle', () => {
-    const post: Vec2 = [3999, 1200];
+    const post: Vec2 = [3900, 1300]; // a grid spot (the Lord takes one 2 m tile)
     const s = setup(['marshal', 'warden'], [['militia', 'militia'], ['knights', 'knights', 'berserkers', 'berserkers']], post);
     expect(applyIntent(s, 0, { t: 'stance', stance: 'hold' }).ok).toBe(true);
     const d = decodeReplay(simulateBattle(s).replay);
@@ -155,11 +155,11 @@ describe('Lord stance: the battle obeys it', () => {
 
   it('hold: an enemy within HOLD_WATCH of the post releases him at once', () => {
     // posted at the front edge, 40 m from the enemy's front squads: outside the watch; the same post with the enemy Lord 20 m away: inside
-    const s = setup(['marshal', 'warden'], [['militia'], ['knights']], [3999, 3900]);
+    const s = setup(['marshal', 'warden'], [['militia'], ['knights']], [3900, 3900]);
     expect(applyIntent(s, 0, { t: 'stance', stance: 'hold' }).ok).toBe(true);
     const far = track(decodeReplay(simulateBattle(s).replay), 0, s.players[0].squads[1].id);
-    expect(far[4].lord).toEqual([3999, 3900]);
-    lordOf(s, 1).pos = [3999, 3900 + HOLD_WATCH - 100];
+    expect(far[4].lord).toEqual([3900, 3900]);
+    lordOf(s, 1).pos = [3900, 3900 + HOLD_WATCH - 100];
     const close = track(decodeReplay(simulateBattle(s).replay), 0, s.players[0].squads[1].id);
     expect(close[4].lord![1]).toBeGreaterThan(3900 + 100);
   });

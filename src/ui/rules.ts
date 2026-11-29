@@ -346,7 +346,7 @@ function page(id: TabId): string {
           <dt><kbd>Tab</kbd></dt><dd>Select your next squad (<kbd>Shift</kbd>+<kbd>Tab</kbd>: the previous one)</dd>
           <dt>Drag on your ground</dt><dd>Box-select squads (<kbd>Shift</kbd>-click adds or removes one; <kbd>Ctrl</kbd>+<kbd>A</kbd> all). Drag one of them to move the group (squads locked in place stay, unless your Muster moves cover them all)</dd>
           <dt><kbd>Ctrl</kbd>+<kbd>Z</kbd></dt><dd>Undo the last move, formation, deploy or equip of this round</dd>
-          <dt><kbd>T</kbd> <kbd>G</kbd></dt><dd>March routes and timings · placement grid snap</dd>
+          <dt><kbd>T</kbd> <kbd>G</kbd></dt><dd>March routes and timings · deploy grid lines</dd>
           <dt><kbd>U</kbd></dt><dd>Level up the selected squad</dd>
           <dt><kbd>Del</kbd></dt><dd>Sell the selected squad (press twice)</dd>
           <dt><kbd>C</kbd></dt><dd>Battle camera: director / free</dd>

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MUSTER_MOVES, MARCH_CAP, LOCKED_ERROR, applyBattle, applyIntent, botPlan, canMuster, forceReady, mirrorPos, newMatch, nextRound, relocatedSquads, relocationsLeft,
-  simulateBattle, squadLocked, viewFor, UNITS,
+  simulateBattle, squadLocked, viewFor, UNITS, snapToGrid, DEPLOY_TILE,
 } from '../src/sim/index.ts';
 import { rollItem } from '../src/sim/loot.ts';
 import { Rng } from '../src/sim/rng.ts';
@@ -16,6 +16,8 @@ function fight(s: MatchState): void {
   if (s.phase === 'results') nextRound(s);
 }
 const at = (seat: Seat, p: Vec2): Vec2 => (seat === 0 ? p : mirrorPos(p));
+/** The grid spot `q` lands on when sent to `p` (seat 0 frame): the server snaps every spot to the deploy grid. */
+const snapped = (seat: Seat, q: Squad, p: Vec2): Vec2 => snapToGrid(seat, q.type, q.formation, at(seat, p));
 const SPOTS: Vec2[] = [[1500, 3000], [3000, 3000], [5000, 3000], [6500, 3000], [1500, 1800], [3000, 1800], [5000, 1800], [6500, 1800]];
 
 /**
@@ -77,7 +79,8 @@ describe('relocation: squads from earlier rounds are locked', () => {
     expect(applyIntent(s, 0, { t: 'formation', squad: q.id, formation: 'wide' })).toEqual({ ok: true });
     expect(q.formation).toBe('wide');
     expect(q.pos).toEqual(pos);
-    expect(applyIntent(s, 0, { t: 'move', squad: q.id, pos: [pos[0] + 1, pos[1]] }).ok).toBe(false);
+    expect(applyIntent(s, 0, { t: 'move', squad: q.id, pos: [pos[0] + 1, pos[1]] }).ok).toBe(true); // snaps back: no move
+    expect(applyIntent(s, 0, { t: 'move', squad: q.id, pos: [pos[0] + DEPLOY_TILE, pos[1]] }).ok).toBe(false);
     expect(relocatedSquads(s.players[0], s.round)).toEqual([]);
   });
 
@@ -146,7 +149,7 @@ describe('Muster', () => {
     const r = applyIntent(s, 0, { t: 'move', squad: sq[3].id, pos: to[3] });
     expect(r.ok).toBe(false);
     expect((r as { error: string }).error).toContain('relocations');
-    expect(sq[3].pos).toEqual(SPOTS[3]);
+    expect(sq[3].pos).toEqual(snapped(0, sq[3], SPOTS[3]));
   });
 
   it('a relocated squad may keep moving, and moving it home gives the relocation back', () => {
@@ -176,7 +179,7 @@ describe('Muster', () => {
     expect(applyIntent(s, 0, { t: 'move', squad: q.id, pos: [4000, 600] }).ok).toBe(true);
     fight(s);
     expect(s.players[0].moveLimit).toBe(0);
-    expect(q.pos).toEqual([4000, 600]);
+    expect(q.pos).toEqual(snapped(0, q, [4000, 600]));
     expect(applyIntent(s, 0, { t: 'move', squad: q.id, pos: [4000, 1000] })).toEqual({ ok: false, error: LOCKED_ERROR });
     expect(relocatedSquads(s.players[0], s.round)).toEqual([]); // home is now the new spot
   });
@@ -302,7 +305,7 @@ describe('intel: which enemy squads moved', () => {
     // hidden until the battle: the view still shows last round's army and no moves
     const hidden = viewFor(s, 0);
     expect(hidden.enemy.lastMoved).toEqual([]);
-    expect(hidden.enemy.lastArmy!.find((q) => q.id === sq[1].id)!.pos).toEqual(at(1, SPOTS[1]));
+    expect(hidden.enemy.lastArmy!.find((q) => q.id === sq[1].id)!.pos).toEqual(snapped(1, sq[1], SPOTS[1]));
     fight(s);
     const v = viewFor(s, 0);
     expect([...v.enemy.lastMoved!].sort((a, b) => a - b)).toEqual([e.squads[0].id, sq[1].id].sort((a, b) => a - b));

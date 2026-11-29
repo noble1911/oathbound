@@ -5,11 +5,16 @@ import { LAYER_VFX } from '../core/post.ts';
 import { worldZ } from '../core/coords.ts';
 import { FIELD, TEAM_COLORS } from './layout.ts';
 
-/** Deploy zones in world space: x0, x1, z0, z1 (seat 0: field y 400–3999, seat 1: 8000–11599). */
+/**
+ * Deploy zones in world space: x0, x1, z0, z1. They are the deploy grid (match.ts DEPLOY_GRID): field x 200–7800,
+ * seat 0 y 400–4000, seat 1 y 8000–11600, in 2 m tiles whose lines fall on even world metres.
+ */
 export const ZONES: [THREE.Vector4, THREE.Vector4] = [
-  new THREE.Vector4(FIELD.x0, FIELD.x1, worldZ(4000), worldZ(400)),
-  new THREE.Vector4(FIELD.x0, FIELD.x1, worldZ(11600), worldZ(8000)),
+  new THREE.Vector4(FIELD.x0 + 2, FIELD.x1 - 2, worldZ(4000), worldZ(400)),
+  new THREE.Vector4(FIELD.x0 + 2, FIELD.x1 - 2, worldZ(11600), worldZ(8000)),
 ];
+/** The deploy tile, metres (match.ts DEPLOY_TILE). */
+export const TILE_M = 2;
 
 export const overlayUniforms = {
   uZone0: { value: ZONES[0] },
@@ -50,8 +55,9 @@ vec3 ob_zone(vec2 p, vec4 r, vec3 col, float fade, float grid) {
   float front = smoothstep(3.0, 0.0, abs(p.y - fz));
   edge *= 1.0 + front * 0.6;
   float fill = inside * 0.05;
-  float g = inside * (ob_gridLine(p, 1.0, 1.0) * 0.16 + ob_gridLine(p, 4.0, 1.4) * 0.34) * grid;
-  g *= smoothstep(0.0, 1.5, -sd);
+  // the deploy grid: a line on every 2 m tile edge (squads stand on whole tiles), a stronger one every 10 m
+  float g = inside * (ob_gridLine(p, 2.0, 1.1) * 0.36 + ob_gridLine(p, 10.0, 1.4) * 0.16) * grid;
+  g *= smoothstep(0.0, 0.3, -sd);
   return col * fade * (edge + fill + g);
 }
 vec3 ob_zones(vec2 p) {

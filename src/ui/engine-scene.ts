@@ -17,7 +17,7 @@ import type { DecodedReplay, FactionId, Formation, ReplayEvent, Seat, SkillEvent
 import { sampleReplay, makeTransforms } from '../sim/index.ts';
 import { BattleView, replaySource, type ArmySquad } from '../render/index.ts';
 import type { BackdropHandle, BackdropOptions, CameraMode, PlaybackHandle, PreviewSpec, QualityChoice, RangeSpec, SceneAdapter, SceneMode, ScreenPoint, SquadVisual, StanceSpec, TagBadge, TimingSpec } from './scene-adapter.ts';
-import { squadFootprint } from '../sim/match.ts';
+import { squadTiles, DEPLOY_TILE } from '../sim/match.ts';
 import { PlanOverlay } from './plan-overlay.ts';
 import { flipPos, flippedSource } from './flip.ts';
 
@@ -179,7 +179,7 @@ export class EngineScene implements SceneAdapter {
         if (was !== 'results') this.view.holdFullRate(RESULTS_ENTRANCE);
       }
     } else if (m === 'planning') {
-      this.view.setPlanning({ visible: this.zoneSeat !== null, seat: this.zoneSeat !== null ? this.inSeat(this.zoneSeat) : 0, grid: !!this.preview });
+      this.view.setPlanning({ visible: this.zoneSeat !== null, seat: this.zoneSeat !== null ? this.inSeat(this.zoneSeat) : 0, grid: this.gridAmount() });
       if (was !== 'planning') {
         this.view.setCameraMode('rts');
         this.resetCamera();
@@ -304,7 +304,20 @@ export class EngineScene implements SceneAdapter {
 
   showDeployZone(seat: Seat | null): void {
     this.zoneSeat = seat;
-    this.view.setPlanning({ visible: seat !== null && this.mode === 'planning', seat: seat !== null ? this.inSeat(seat) : 0, grid: !!this.preview });
+    this.view.setPlanning({ visible: seat !== null && this.mode === 'planning', seat: seat !== null ? this.inSeat(seat) : 0, grid: this.gridAmount() });
+  }
+
+  private gridOn = true;
+
+  /** The deploy grid's tile lines: on (the default) or off; they brighten while a squad is being placed or moved. */
+  setGridLines(on: boolean): void {
+    if (this.gridOn === on) return;
+    this.gridOn = on;
+    if (this.zoneSeat !== null && this.mode === 'planning') this.view.setPlanning({ visible: true, seat: this.inSeat(this.zoneSeat), grid: this.gridAmount() });
+  }
+
+  private gridAmount(): number {
+    return this.gridOn ? (this.preview ? 1 : 0.55) : 0;
   }
 
   setArmy(squads: SquadVisual[]): void {
@@ -322,7 +335,7 @@ export class EngineScene implements SceneAdapter {
   setPreview(p: PreviewSpec | null): void {
     const grid = !!p !== !!this.preview;
     this.preview = p;
-    if (grid && this.zoneSeat !== null) this.view.setPlanning({ visible: true, seat: this.inSeat(this.zoneSeat), grid: !!p });
+    if (grid && this.zoneSeat !== null) this.view.setPlanning({ visible: true, seat: this.inSeat(this.zoneSeat), grid: this.gridAmount() });
     this.rebuild();
   }
 
@@ -346,18 +359,26 @@ export class EngineScene implements SceneAdapter {
     this.syncRings();
   }
 
-  /** A footprint ring under every selected squad of mine, where it is drawn (a dragged one follows its preview). */
+  /**
+   * The deploy-grid tiles of my squads, where they are drawn (match.ts squadTiles: the rectangle each one takes, so
+   * where one squad's ground ends and the next begins reads at a glance): the selection brighter, the squad being
+   * placed or dragged green where it may land and red where it may not. A spectator's view shows none.
+   */
   private syncRings(): void {
-    const list: { pos: [number, number]; r: number }[] = [];
-    if (this.mode === 'planning' && !this.view.battle)
-      for (const id of this.selection) {
-        const s = this.army.find((q) => q.id === id);
-        if (!s || s.id === this.hidden) continue;
+    const list: { pos: [number, number]; w: number; d: number; tone: 'own' | 'sel' | 'ok' | 'bad' }[] = [];
+    const m = DEPLOY_TILE / 100;
+    if (this.mode === 'planning' && !this.view.battle && this.zoneSeat !== null) {
+      const sel = new Set(this.selection);
+      const put = (s: { type: SquadVisual['type']; formation?: SquadVisual['formation']; pos: Vec2 }, tone: 'own' | 'sel' | 'ok' | 'bad') => {
+        const t = squadTiles(s.type, s.formation);
         const p = this.inPos(s.pos);
-        list.push({ pos: [p[0], p[1]], r: squadFootprint(s.type) });
-      }
-    this.overlay.setRings(list);
-    this.view.engine.wake();
+        list.push({ pos: [p[0], p[1]], w: t.w * m, d: t.h * m, tone });
+      };
+      for (const s of this.army) if (s.id !== this.hidden && s.owner === this.zoneSeat) put(s, sel.has(s.id) ? 'sel' : 'own');
+      if (this.preview) put(this.preview, this.preview.valid ? 'ok' : 'bad');
+    }
+    this.overlay.setRings([]);
+    this.view.setTileMarks(list, this.zoneSeat !== null ? this.inSeat(this.zoneSeat) : 0);
   }
 
   setTiming(t: TimingSpec | null): void {

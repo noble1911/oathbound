@@ -23,7 +23,8 @@ export {
   newMatch, applyIntent, applyBattle, nextRound, viewFor, allReady, forceReady,
   income, deployZone, inDeployZone, levelUpCost, sellRefund, keepDamageOf, roundBonus, ROUND_BONUS_FULL_MARGIN, squadKeepDamage, lordLevelForXp,
   START_GOLD, KEEP_HP, ARMY_CAP, BASE_DEPLOY_LIMIT, DEPLOY_BUDGET, DEPLOY_BONUS, deployWeight, deployPointsText, MAX_SQUAD_LEVEL, MAX_LORD_LEVEL, LORD_XP_LEVELS,
-  roundOutcome, roundOutcomeText, stalemateCause, stalemateField, comebackFor, keepPct, usableSlots, slotOpen, squadFootprint, overlappingSquad, freeSpotNear,
+  roundOutcome, roundOutcomeText, stalemateCause, stalemateField, comebackFor, keepPct, usableSlots, slotOpen, squadFootprint, overlappingSquad, freeSpotNear, squadTiles, squadHalf, onDeployGrid, snapToGrid, ownFrame,
+  DEPLOY_TILE, DEPLOY_GRID, GRID_COLS, GRID_ROWS, OVERLAP_ERROR,
   CATCHUP_GOLD, CATCHUP_PER_ROUND, CATCHUP_PER_DEFICIT, UNDERDOG_DEFICIT,
 } from './match.ts';
 // roundOutcomeText(summaryOrResult, seat): {outcome: 'won'|'lost'|'draw', title, detail} — the one wording for round results
@@ -32,7 +33,7 @@ export {
 //                                                       PlayerState.deployLimit / deploysUsed are deploy points too (budget 4)
 // deployPointsText(points): "3"                        — deploy points as the UI writes them (whole numbers)
 // usableSlots(player): Slot[]                          — slots with an empty open slot to fill (informational)
-// squadFootprint(type) / overlappingSquad(squads, type, pos, ignoreId?) / freeSpotNear(squads, seat, type, pos, ignoreId?)
+// The deploy grid (2 m tiles): squadTiles(type, formation) / onDeployGrid / snapToGrid / overlappingSquad(squads, type, pos, ignoreId?, formation?) / freeSpotNear(squads, seat, type, pos, ignoreId?, formation?)
 //                                                     — deploy/move footprints: squads of one player may not overlap
 export { concede, armyClasses, suddenDeathPct, unlockOptions, SUDDEN_DEATH_ROUND, SUDDEN_DEATH_PCT, FIRST_UNLOCKS } from './match.ts';
 // Relocation (DESIGN §2): squads from earlier rounds are locked; Muster ({t:'muster'}, instead of the round's unlock) relocates up to MUSTER_MOVES.

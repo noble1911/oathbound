@@ -1,5 +1,5 @@
 // Planning UX: box select, Shift-click, group drag, group formation (R), undo (Ctrl+Z) of moves, formations and deploys,
-// mirror, sync by speed, grid snap, the march preview (T) and the Lord's aura ring, offline on
+// mirror, sync by speed, the deploy grid (every drop lands on whole tiles; G hides the lines), the march preview (T) and the Lord's aura ring, offline on
 // ?dev=planning (no server), on an army made free to move (locks and Muster: e2e/ux/relocation.mjs). Checks idle planning still draws 0 fps with the overlays up.
 // Screenshots: e2e/shots/plan-ux-<W>-*.png.
 //   npx vite --port 5193 &   BASE=http://127.0.0.1:5193/ W=1920 H=1080 node e2e/ux/plan-ux.mjs
@@ -175,7 +175,9 @@ try {
   await p.click('.ptools .pt-mirror');
   await sleep(700);
   const mir = await army();
-  check(mir.every((q) => { const b = before.find((x) => x.id === q.id); return q.pos[0] === 7999 - b.pos[0] && q.pos[1] === b.pos[1]; }), 'mirror flips every squad left to right');
+  // the deploy grid is symmetric about the centre line: x -> 8000 - x in seat 0's frame (7998 - x for seat 1, mirrorPos of it)
+  const seat = await p.evaluate(() => window.__ob.app.room.view.you.seat);
+  check(mir.every((q) => { const b = before.find((x) => x.id === q.id); return q.pos[0] === (seat === 0 ? 8000 : 7998) - b.pos[0] && q.pos[1] === b.pos[1]; }), 'mirror flips every squad left to right');
   await p.keyboard.down('Control');
   await p.keyboard.press('z');
   await p.keyboard.up('Control');
@@ -191,9 +193,8 @@ try {
   check(await p.evaluate(() => window.__ob.app.scene.overlay?.aura.visible === true), 'the Lord shows its aura ring');
   await shot('aura');
 
-  // ---- grid snap (G) and a single squad drag
+  // ---- the deploy grid and a single squad drag (the grid is always on; G only hides its lines)
   await p.keyboard.press('Escape');
-  await p.keyboard.press('g');
   await sleep(200);
   // the most isolated squad away from the zone's edges, so the drop 3-4 m off is free ground
   const all = await army();
@@ -203,8 +204,8 @@ try {
   await drag({ x: one.scr.x, y: one.scr.y - 4 }, to, { steps: 10, mid: async () => { await sleep(200); await shot('drag-route'); } });
   await sleep(500);
   const snapped = (await army()).find((q) => q.id === one.id);
-  check(snapped.pos[0] % 100 === 0 && snapped.pos[1] % 100 === 0, `snap: dropped on the 1 m grid (${snapped.pos})`);
-  await p.keyboard.press('g');
+  check(await p.evaluate((q) => window.__ob.sim.onDeployGrid(window.__ob.app.room.view.you.seat, q.type, q.formation, q.pos), snapped), `grid: dropped on whole 2 m tiles (${snapped.pos})`);
+  check(snapped.pos[0] !== one.pos[0] || snapped.pos[1] !== one.pos[1], 'grid: the squad moved');
 
   // ---- deploy, then undo (a same-round sell)
   const g0 = await gold();
