@@ -1571,6 +1571,11 @@ body.compact { --hud-h: 2.8rem; --hud-under: 3.1rem; --c-row: calc(var(--hud-h) 
 /* a finger: no text selection callout on a long press, and the shop strip scrolls sideways only (a drag up places) */
 body.compact { -webkit-touch-callout: none; }
 .compact .shop { touch-action: pan-x; }
+/* a finger's targets: every icon button, segmented choice, link-button, dialog button and battle control is at least
+   2.7rem (35 px) */
+.compact button.icon { min-width: 2.7rem; min-height: 2.7rem; }
+.compact .seg button { min-width: 2.7rem; min-height: 2.7rem; }
+.compact .linkish, .compact .modal .btn, .compact .settings .btn, .compact .b-ctrl .btn, .compact .b-ctrl .seg button, .compact .b-ctrl button { min-height: 2.7rem; }
 /* toasts rise from the foot on a phone (in the middle they sit on what they talk about) */
 .compact .toasts { padding-top: 0; justify-content: flex-end; padding-bottom: calc(var(--c-foot) + 4.4rem + env(safe-area-inset-bottom)); }
 /* the results (portrait): the card under the corner tools */
