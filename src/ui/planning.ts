@@ -118,7 +118,7 @@ export class PlanningScreen {
   private draft: DraftModal | null = null;
   private lootSeen = '';
   private draftSeen = '';
-  private itemDrag: { item: Item; from: number | null; el: HTMLElement | null; x: number; y: number; started: boolean } | null = null;
+  private itemDrag: { item: Item; from: number | null; el: HTMLElement | null; x: number; y: number; started: boolean; t: number; touch: boolean } | null = null;
   private off: (() => void)[] = [];
   private round = 0;
   private names: [string, string] = ['You', 'Rival'];
@@ -1577,7 +1577,8 @@ export class PlanningScreen {
       }
       this.up(e);
     });
-    on(window, 'pointercancel', () => { this.cardPress = null; clearTimeout(this.longPress); });
+    // the browser took the pointer (a scroll, a system gesture): whatever it was carrying is put back
+    on(window, 'pointercancel', () => { this.cardPress = null; clearTimeout(this.longPress); this.cancelItem(); });
     on(window, 'pointerdown', (e: PointerEvent) => { this.lastDown = { x: e.clientX, y: e.clientY }; }, { capture: true });
     on(window, 'keydown', (e: KeyboardEvent) => this.key(e), { capture: true });
     on(window, 'oathbound:snap', () => { this.scene.setGridLines(this.gridLines()); this.renderTools(); });
@@ -1597,7 +1598,7 @@ export class PlanningScreen {
       const found = this.me.stash.find((i) => i.id === id) ?? allItems(this.me.squads).find((x) => x.item.id === id)?.item;
       if (!found) return;
       const from = this.me.squads.find((s) => SLOTS.some((sl) => s.items[sl]?.id === id))?.id ?? null;
-      this.itemDrag = { item: found, from, el: null, x: e.clientX, y: e.clientY, started: false };
+      this.itemDrag = { item: found, from, el: null, x: e.clientX, y: e.clientY, started: false, t: performance.now(), touch: e.pointerType === 'touch' };
       e.preventDefault();
     });
   }
@@ -2249,8 +2250,11 @@ export class PlanningScreen {
     const d = this.itemDrag!;
     const me = this.me;
     if (!d.started) {
+      // a finger held still on an item was asking what it is (its tooltip), not equipping it
+      if (d.touch && performance.now() - d.t >= LONG_PRESS_MS) return this.cancelItem();
       // a click: quick-equip a stash item on the selected squad
       const sel = this.squad(this.selected);
+      if (d.from === null && !sel && me) this.refuse('Select a squad first, then tap the item to equip it (or drag the item onto a squad)');
       if (d.from === null && sel && me) {
         const no = this.refusal(d.item, sel);
         if (no) this.refuse(no);

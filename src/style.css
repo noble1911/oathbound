@@ -1568,6 +1568,8 @@ body.compact { --hud-h: 2.8rem; --hud-under: 3.1rem; --c-row: calc(var(--hud-h) 
 .compact .ptools kbd, .compact .ucard kbd, .compact .ready-btn small, .compact .phint kbd, .compact .sp-hint, .compact .camkeys, .compact .uc-tags, .compact .foe-ready { display: none; }
 /* the resources: one row on the left, the enemy-intel label as its eye alone */
 .compact .res > .r-ghost span { display: none; }
+/* an item is dragged, not scrolled: a finger on it in the stash (which scrolls) or in a slot keeps the drag */
+[data-drag][data-item] { touch-action: none; }
 /* a finger: no text selection callout on a long press, and the shop strip scrolls sideways only (a drag up places) */
 body.compact { -webkit-touch-callout: none; }
 .compact .shop { touch-action: pan-x; }

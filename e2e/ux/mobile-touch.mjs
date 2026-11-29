@@ -104,6 +104,40 @@ for (const [name, W, H] of [['portrait', 390, 844], ['landscape', 844, 390]]) {
     const f1 = await p.evaluate(() => window.__ob.app.scene.cameraFocus().pos);
     check(f0.join() !== f1.join() && !(await p.$('.selbox')), `one finger on empty ground pans (${f0} -> ${f1})`);
 
+    // ---- an item from the stash dragged onto a squad with a finger (it used to stick to the finger: the stash scrolled)
+    await p.evaluate(() => window.__ob.app.screen.intent({ t: 'pickLoot', index: 0 }));
+    await sleep(500);
+    // (fresh loot opens the stash by itself)
+    if (!(await p.$('.stash.open'))) await p.tap('.stash-tab');
+    await sleep(500);
+    const item = await p.evaluate(() => { const n = document.querySelector('.stash-grid [data-item]'); if (!n) return null; const r = n.getBoundingClientRect(); return { id: Number(n.dataset.item), slot: n.dataset.slot, x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    check(!!item, 'a looted item is in the stash');
+    if (item) {
+      // the squad to wear it: any of mine with that slot open and free, whose class can use it
+      const target = await p.evaluate((it) => {
+        const me = window.__ob.app.room.view.you;
+        const scr = window.__ob.app.screen;
+        const thing = me.stash.find((i) => i.id === it.id);
+        for (const q of me.squads) {
+          if (q.items[it.slot]) continue;
+          if (q.type !== 'lord' && it.slot === 'relic' && q.level < 2) continue;
+          if (scr.refusal(thing, q)) continue;
+          const sp = window.__ob.app.scene.toScreen(q.pos, 0);
+          if (document.elementFromPoint(sp.x, sp.y) === window.__ob.app.scene.canvas) return { id: q.id, ...sp };
+        }
+        return null;
+      }, item);
+      if (target) {
+        await drag({ x: item.x, y: item.y }, { x: target.x, y: target.y }, 14);
+        await sleep(600);
+        const r = await p.evaluate((it) => ({ inStash: window.__ob.app.room.view.you.stash.some((i) => i.id === it.id), avatar: !!document.querySelector('.drag-avatar'), dragging: !!window.__ob.app.screen.itemDrag }), item);
+        check(!r.avatar && !r.dragging, 'the dragged item does not stay stuck to the finger');
+        check(!r.inStash, 'a finger drags a stash item onto a squad and it is equipped');
+      } else console.log('note: no squad on screen could take the item; the drag was not tried');
+    }
+    await p.keyboard.press('Escape');
+    await sleep(300);
+
     // ---- the rail switches to the 3D field and back
     await p.keyboard.press('Escape');
     await sleep(300);
