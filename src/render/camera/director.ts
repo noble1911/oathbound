@@ -46,6 +46,8 @@ export class Director {
   private readonly rig: CameraRig;
   private readonly units: UnitRenderer;
   private keepPos: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(0, 0, 60), new THREE.Vector3(0, 0, -60)];
+  /** Has each Keep taken a siege blow in this battle yet? */
+  private sieged: [boolean, boolean] = [false, false];
   /** Squad id → alive count, for wipe detection. */
   private squadAlive = new Map<number, number>();
   homeYaw = 0;
@@ -67,6 +69,7 @@ export class Director {
     this.pending = null;
     this.started = false;
     this.contactCell = -1;
+    this.sieged = [false, false];
     this.squadAlive.clear();
     for (const s of this.units.slots) this.squadAlive.set(s.header.squad, (this.squadAlive.get(s.header.squad) ?? 0) + (s.header.spawnTick === 0 ? 1 : 0));
   }
@@ -89,7 +92,11 @@ export class Director {
         break;
       }
       case 'keepHit':
-        if (e.dmg > 0) c = { prio: e.final ? 4 : 6.5, pos: this.keepPos[e.seat].clone(), at: t, kind: 'keepHit', dist: 30, hold: 2.4 };
+        // a siege during the fight: the first blow on a Keep is a shot of its own, the rest only fill quiet moments
+        if (e.dmg > 0 && e.siege) {
+          c = { prio: this.sieged[e.seat] ? 2.5 : 7, pos: this.keepPos[e.seat].clone(), at: t, kind: 'keepHit', dist: 30, hold: 2.4 };
+          this.sieged[e.seat] = true;
+        } else if (e.dmg > 0) c = { prio: e.final ? 4 : 6.5, pos: this.keepPos[e.seat].clone(), at: t, kind: 'keepHit', dist: 30, hold: 2.4 };
         break;
       case 'keepStage':
         c = { prio: 9.5, pos: this.keepPos[e.seat].clone(), at: t, kind: 'keepStage', dist: 38, hold: 3.2 };

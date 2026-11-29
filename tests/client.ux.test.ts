@@ -163,8 +163,9 @@ describe('battle report and hints', () => {
       const mine = st.squads.filter((q) => q.side === side);
       // rounding is per squad row, so allow one point per row
       expect(Math.abs(mine.reduce((a, q) => a + q.dealt, 0) - at.sides[side].dealt)).toBeLessThanOrEqual(at.squads.length);
-      expect(mine.reduce((a, q) => a + q.dealt, 0)).toBeGreaterThan(0);
     }
+    // (a side whose squads never come within sight of the enemy besieges the Keep instead: it may deal no unit damage)
+    expect(st.squads.reduce((a, q) => a + q.dealt, 0)).toBeGreaterThan(0);
     for (const q of st.squads) {
       expect(q.lost).toBeLessThanOrEqual(q.size);
       expect(q.wipedAt >= 0).toBe(q.lost >= q.size);

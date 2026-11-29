@@ -7,7 +7,8 @@
 // The march is the sim's squad-anchor walk (BattleSim.squadPass) replayed for one squad against a
 // standing enemy: the enemy is where it stood last round (the ghosts), because that is all a player
 // can know. It ignores the straggler gate and fights on the way, so it is a forecast, not a replay.
-import { AGGRO, T_FLIER, buildStats } from '../sim/battle.ts';
+import { AGGRO, SIGHT, T_FLIER, buildStats } from '../sim/battle.ts';
+import { crossingsOf, pathCost, waypoint } from '../sim/route.ts';
 import { FIELD_H, FIELD_W, TICK_HZ } from '../sim/constants.ts';
 import { DEPLOY_GRID, deployZone, freeSpotNear, ownFrame, overlappingSquad, snapToGrid, squadHalf } from '../sim/match.ts';
 import { DIRS, MOVE_PCT, RIVER_Y0, RIVER_Y1, cellOf, navFor } from '../sim/terrain.ts';
@@ -74,6 +75,8 @@ export function frontLine(seat: Seat, foes: readonly MarchFoe[]): number {
 export function marchOf(sq: MarchSquad, lord: LordId | null, seat: Seat, terrain: Terrain, foes: readonly MarchFoe[], front: number): March {
   const st = buildStats(sq, sq.type === 'lord' ? lord : null);
   const nav = navFor(terrain);
+  const cr = crossingsOf(terrain);
+  const sight = st.ranged ? Math.max(SIGHT, st.range + 300) : SIGHT;
   const flow = nav.flow[seat];
   const flier = (st.tags & T_FLIER) !== 0;
   const fwd = seat === 0 ? 1 : -1;
@@ -84,19 +87,21 @@ export function marchOf(sq: MarchSquad, lord: LordId | null, seat: Seat, terrain
   let frontAt: MarchPoint | null = null;
   let hold: MarchPoint | null = null;
   let macro: MarchFoe | null = null;
-  const across = (a: number, b: number) => (a < RIVER_Y0 && b > RIVER_Y1) || (a > RIVER_Y1 && b < RIVER_Y0);
   const atRiver = (y: number) => (seat === 0 ? y >= RIVER_Y0 : y <= RIVER_Y1);
   const pastFront = (y: number) => (y - front) * fwd >= 0;
   const max = MAX_SEC * TICK_HZ;
   let t = 0;
   for (; t < max; t++) {
     if (t % 10 === 0) {
-      // the sim's macro target: the nearest enemy squad, biased as squadPass biases it
+      // the sim's macro target: the nearest enemy squad in sight by the route there, biased as squadPass biases it
+      // (none in sight: it marches on the Keep)
       macro = null;
       let best = 0;
       for (const e of foes) {
         if (e.tags & T_FLIER && !st.canHitAir) continue;
-        let score = Math.trunc(Math.hypot(e.pos[0] - ax, e.pos[1] - ay));
+        const d = pathCost(cr, seat, [ax, ay], e.pos, flier);
+        if (d > sight) continue;
+        let score = d;
         if (st.prefCls && e.wc === st.beats) score -= 2000;
         if (st.raider && e.backline) score -= 4000;
         if (!macro || score < best) {
@@ -121,14 +126,11 @@ export function marchOf(sq: MarchSquad, lord: LordId | null, seat: Seat, terrain
         if (!frontAt) frontAt = { sec: t / TICK_HZ, pos: [ax, ay] };
         break;
       }
-      if (!flier && across(ay, macro.pos[1])) {
-        const f = flow[cellOf(ax, ay)]!;
-        if (f === 8) break;
-        [tx, ty] = DIRS[f]!;
-      } else {
-        tx = Math.trunc((dx * 1000) / (d || 1));
-        ty = Math.trunc((dy * 1000) / (d || 1));
-      }
+      // across the river: by the best crossing for this target (route.ts)
+      const w = waypoint(cr, seat, [ax, ay], macro.pos, flier);
+      const wx = w[0] - ax, wy = w[1] - ay, wd = Math.trunc(Math.hypot(wx, wy));
+      tx = Math.trunc((wx * 1000) / (wd || 1));
+      ty = Math.trunc((wy * 1000) / (wd || 1));
     } else {
       const f = flow[cellOf(ax, ay)]!;
       if (f === 8) break;

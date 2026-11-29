@@ -1,6 +1,6 @@
 # Oathbound v2: balance report
 
-The gated numbers come from `node tools/tournament.ts --fields hard:60,normal:60,classic:2 --full --seed0 9900000`: Hard
+The gated numbers come from `node tools/tournament.ts --fields hard:60,normal:60,classic:2 --full --seed0 11100000`: Hard
 against Hard and Normal against Normal (12 Lords, 7920 matches each) and the classic tournament of the six bot
 strategies (10 224 matches). Every entry plays every other entry from both seats. `--full` prints the whole report per
 field: the match-length histogram, the margin of victory, and the per-unit and per-legendary tables.
@@ -11,7 +11,58 @@ To re-tune:
 
 Both rewrite `src/sim/data/balance.ts`. Run one tuner at a time.
 
-## Current report: the deploy grid and the speed pass (2026-11-29)
+## Current report: routes over the river, sight and the siege of an open side (2026-11-29)
+
+DESIGN §7 "Targeting and routes". A squad picks its enemy by the real walk (the route over the river), walks that
+route, and only looks 30 m (`SIGHT`; ranged: range + 3 m); with nothing in sight it marches on the enemy Keep and
+besieges it during the fight (a squad's end-of-round Keep damage every 30 s, `SIEGE_TICKS` 600). Towers 900 -> 2400 a
+shot, so besiegers can die. The stall rule ignores tower fire and lets a one-sided march or siege go on.
+
+The case that prompted it (two bridges; two Knights left and two right against four Knights and the Lord on the
+right): before, the left pair waded along the river and arrived after the right pair had died, the enemy Keep
+untouched. Now it crosses on its own side and besieges: 130 Keep damage before the fight is called.
+
+How battles end, 60 Hard-vs-Hard matches (same seeds, `ends.ts` in the session's notes):
+
+| | wipe | stalemate | timeout | mean fight | rounds a match |
+|---|---|---|---|---|---|
+| before | 86% | 6% | 8% | 50.1 s | 8.75 |
+| siege, first cut (20 s, towers 900) | 73% | 8% | 19% | 53.7 s | 8.03 |
+| **shipped** (30 s, towers 2400, stall rule) | 77% | 16% | 7% | 51.4 s | 8.45 |
+
+The first cut ended a fifth of the fights on the clock, both armies standing at each other's Keep; the stall rule now
+calls a mutual siege after 10 s.
+
+Re-tune: untuned, every gate but four held. Hand steps: Trebuchet 107 -> 112, Sun Priest 125 -> 121, Roc Rider
+59 -> 56; Normal reserve Ossuary 257 -> 290.
+
+### Gates (`--seed0 11100000`)
+
+| Gate | Final | Target |
+|---|---|---|
+| **Hard**: seat 0 | **50.4** | < 52 |
+| Kingdom / Ashen / Caliphate | **49.5 / 48.7 / 51.8** | 46–54 |
+| Lords | **46.1 (drakerider) to 53.3 (vizier, rocrider)** | 45–55 |
+| Units | **40.1 (trebuchet) to 59.2 (sun_priest)** | 40–60 |
+| Legendaries | **44.4 to 57.5** | 40–60 |
+| Rounds / past 12 | **8.51 / 0.0%** | 8–11, < 5% |
+| **Normal**: seat 0 | **50.1** | < 52 |
+| Kingdom / Ashen / Caliphate | **51.4 / 50.0 / 48.6** | 46–54 |
+| Lords | **46.8 (rocrider) to 52.9 (archmage)** | 45–55 |
+| Units | **44.0 (scimitar) to 61.0 (mages) ⚠** | 40–60 |
+| Legendaries | **42.2 to 60.3 (ember_crown) ⚠** | 40–60 |
+| Rounds / past 12 | **8.71 / 0.4%** | 8–11, < 5% |
+| **Classic** (before the Hard hand steps): seat 0 | **49.5** | < 52 |
+| Kingdom / Ashen / Caliphate | **49.2 / 52.7 / 48.1** | 46–54 |
+| Lords | **45.6 (marshal) to 54.4 (ossuary)** | 45–55 |
+| Units | **38.0 (djinn) ⚠ to 61.4 (knights) ⚠** | 40–60 |
+| Legendaries | **45.5 to 60.1 (ember_crown) ⚠** | 40–60 |
+| Rounds / past 12 | **8.73 / 1.0%** | 8–11, < 5% |
+
+**Hard meets every gate; every Lord and faction gate is met in all three fields.** The misses are single units and one
+legendary in the weaker planners' fields, by about a point (Mages 61.0, Knights 61.4, Djinn 38.0, Ember Crown 60.3).
+
+## Report: the deploy grid and the speed pass (2026-11-29)
 
 Two changes (DESIGN §2 "The deploy grid", §3 "March speeds"):
 

@@ -304,7 +304,7 @@ export function decodeAllEvents(r: Replay): { events: ReplayEvent[]; skills: Ski
       case 'heal': out.push({ k, tick, src: f[0], tgt: f[1], amount: f[2] }); break;
       case 'death': out.push({ k, tick, tgt: f[0], src: f[1] }); break;
       case 'ability': out.push({ k, tick, src: f[0], tgt: f[1], ability: ABILITY_CODES[f[2]], pos: [f[3], f[4]], radius: f[5], dur: f[6] }); break;
-      case 'keepHit': out.push({ k, tick, seat: f[0] as Seat, src: f[1], dmg: f[2], hpAfter: f[3], final: f[4] === 1 }); break;
+      case 'keepHit': out.push({ k, tick, seat: f[0] as Seat, src: f[1], dmg: f[2], hpAfter: f[3], final: f[4] === 1, ...(f[4] === 2 ? { siege: true } : {}) }); break;
       case 'keepStage': out.push({ k, tick, seat: f[0] as Seat, stage: f[1] }); break;
       case 'revive': out.push({ k, tick, tgt: f[0], hp: f[1], cause: REVIVE_CODES[f[2]] }); break;
       case 'summon': out.push({ k, tick, tgt: f[0], src: f[1], pos: [f[2], f[3]] }); break;

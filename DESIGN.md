@@ -497,6 +497,21 @@ area skills against infantry) and re-gears every round.
   - `squadStatsAt(decoded, tick)` reads the ledger into per-squad statistics (damage dealt, taken and mitigated, healing done and received, kills, losses, soldiers, skill casts and totals, HP over time). It is the single source of truth for the inspector and the battle report. `squadSheet` / `replaySquadSheet` give a squad's stats "base → effective", items and skills.
   - The size target is under 400 KB uncompressed for a 90 s battle with 200 soldiers. Use delta and RLE encoding if needed, and gzip via `permessage-deflate`.
 - Targeting: nearest valid enemy, biased by the unit role (ballista → Large, archers → fliers in range, cavalry → backline after charging).
+- **Targeting and routes** (`src/sim/route.ts`, 2026-11-29). "Nearest" is the real walk, not the straight line: a
+  ground squad reckons an enemy across the river by the best way over (wading anywhere at half speed, a ford at 80%,
+  a bridge at full speed), and it walks that route, along its bank to the crossing, then straight over. It never wades
+  along the river. Fliers take the straight line.
+- **Sight and the siege of an open side.** A squad only goes for enemy squads within **30 m of walking** (`SIGHT`; a
+  ranged squad: its range + 3 m if that is more). With none in sight it marches on the enemy Keep, and once within
+  36 m of it, it **besieges it during the fight**: every 30 s of siege a squad deals its end-of-round Keep damage
+  (`SIEGE_TICKS`, sudden death included), counted in the round's Keep damage on top of what the survivors deal. The
+  Keep's two arrow towers shoot besiegers (24 damage every 1.5 s each). A Keep never falls during the fight (sieges
+  stop at 1 HP); the round's end decides that. So a side left open is the enemy's road to the Keep: guard it, or win
+  the other side fast enough to come back.
+  - The stall rule (10 s with neither army hurting the other: the round goes to points) does not count tower fire,
+    and does not fire while one side is marching on or besieging the other's Keep and the other is not at the enemy's
+    Keep too: the besieged side must come back or race it. Both Keeps under siege for 10 s, the armies nowhere near
+    each other, ends the fight on points.
 
 ## 8. Balance process (required)
 

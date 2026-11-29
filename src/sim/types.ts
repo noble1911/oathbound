@@ -590,7 +590,8 @@ export type ReplayEvent =
   /** Lord abilities, legendary procs, burns, chain-lightning segments etc. `pos` = centre / landing point, `radius` in cm. */
   | { k: 'ability'; tick: number; src: number; tgt: number; ability: AbilityEventKind; pos: Vec2; radius: number; dur: number }
   /** Keep takes damage. `seat` = the OWNER of the keep that was hit. `final` = remainder settled at battle end. */
-  | { k: 'keepHit'; tick: number; seat: Seat; src: number; dmg: number; hpAfter: number; final: boolean }
+  /** `siege`: a blow of a siege during the fight (DESIGN §7), not of the march after a wipe. */
+  | { k: 'keepHit'; tick: number; seat: Seat; src: number; dmg: number; hpAfter: number; final: boolean; siege?: boolean }
   /** Keep visual stage: 0 intact, 1 (<75%), 2 (<50%), 3 (<25%), 4 destroyed. */
   | { k: 'keepStage'; tick: number; seat: Seat; stage: number }
   | { k: 'revive'; tick: number; tgt: number; hp: number; cause: 'undying_oath' | 'phoenix' }

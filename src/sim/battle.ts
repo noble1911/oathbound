@@ -24,7 +24,8 @@ import { WHEEL, beatsClass, wheelIndex } from './data/wheel.ts';
 import { FACTION_POWER, LORD_POWER, UNIT_POWER } from './data/balance.ts';
 import { angleOf, idiv, isqrt } from './fixed.ts';
 import { modsOf, warhornSoldiers, type ItemMods } from './loot.ts';
-import { LEVEL_DMG_PCT, LEVEL_HP_PCT, keepDamageOf } from './match.ts';
+import { LEVEL_DMG_PCT, LEVEL_HP_PCT, keepDamageOf, squadKeepDamage, suddenDeathPct } from './match.ts';
+import { costOwn, crossingsOf, waypointOwn, type Crossing } from './route.ts';
 import {
   ABILITY_CODES, ARC_CODES, EK, FrameEncoder, KEEP_SRC_BASE, PROJ_CODES, REPLAY_VERSION, REVIVE_CODES, SKILL_CODES, STAT_CAUSES, TALLY_TICKS, WEAPON_CODES,
   encodeEvents, keepSource, toBase64,
@@ -55,6 +56,16 @@ const LEVEL_DMG = LEVEL_DMG_PCT;
 const AGGRO = 1400;
 /** Raiders (cavalry, pegasi) also pick up enemies this much further out (cm): their pull toward the backline. */
 export const RAIDER_AGGRO = 600;
+/**
+ * Sight (DESIGN §7 "Targeting and routes"): a squad goes for the enemy squads it can reach within this much walking
+ * (cm of path, the river and its crossings counted: route.ts), or within its range + 3 m if it shoots further. With
+ * none in sight it marches on the enemy Keep and besieges it: a side left open is the enemy's road to the Keep.
+ */
+export const SIGHT = 3000;
+/** A squad at the enemy Keep deals its whole end-of-round Keep damage (squadKeepDamage) every SIEGE_TICKS of siege. */
+export const SIEGE_TICKS = 600;
+/** Soldiers with nothing in sight besiege the Keep once they are this close to it (cm). */
+const SIEGE_ZONE = 3600;
 /** Lord stances (LordStance in types.ts): a Lord told to hold or to follow is tethered to a spot. He chases only what
  *  stands within HOLD_LEASH of it (a ranged Lord: his range + 3 m) and walks back to it. (A holding Lord is released
  *  by an enemy within HOLD_WATCH, which is wider, so the leash only ever binds a following one.) */
@@ -84,7 +95,7 @@ const KEEP_Y = 150;
 const KEEP_FRONT = 340;
 const KEEP_HALF_W = 850;
 const TOWER_FRONT = 230;
-const TOWER_RANGE = 2200, TOWER_DMG = 900, TOWER_TICKS = 30;
+const TOWER_RANGE = 2200, TOWER_DMG = 2400, TOWER_TICKS = 30;
 /** Global damage scale (percent) — sets the overall battle pace. */
 const DMG_SCALE = 200;
 /** Stall detection: no damage for STALL_TICKS after the first contact (or no contact by NO_CONTACT_TICKS) ends the battle. */
@@ -280,6 +291,8 @@ interface Strike {
   seq: number;
   /** A critical strike (decided by the attacker's crit counter when it swung): every hit of the strike is x1.5. */
   crit?: boolean;
+  /** A siege blow on the Keep during the fight (kind 'keep'): the Keep damage it deals. */
+  siege?: number;
   /** A skill strike the owner dives with (Plague Breath): the owner lands on the impact point. */
   dive?: boolean;
 }
@@ -475,6 +488,18 @@ class Battle {
   marchLeft = 0;
   marchChunk = 0;
   keepDamage: [number, number] = [0, 0];
+  /** Keep damage dealt by sieges during the fight, per Keep (counted on top of the end-of-round damage). */
+  siege: [number, number] = [0, 0];
+  /** The last tick each side landed a siege blow (the stall rule: a one-sided siege goes on, a mutual one ends). */
+  siegeTick: [number, number] = [-100000, -100000];
+  /** The last tick each side had a squad with nothing in sight, marching on the enemy Keep or besieging it. */
+  pressTick: [number, number] = [-100000, -100000];
+  /** When each side's current siege began (a mutual siege runs STALL_TICKS before the fight is called on points). */
+  siegeSince: [number, number] = [0, 0];
+  /** Per squad row: siege damage owed but not yet dealt, in thousandths of a point. */
+  siegeAcc: number[] = [];
+  /** The river's bridges and fords (route.ts). */
+  cross: Crossing[] = [];
   survivors: [number[], number[]] = [[], []];
   /** The fallen that can still be raised as skeletons (no Lords, no Large units, no summons). */
   corpses: Sol[] = [];
@@ -489,6 +514,7 @@ class Battle {
     // Carried in the replay header only: the battle itself rolls nothing.
     this.seed = st.seed;
     this.nav = navFor(st.terrain);
+    this.cross = crossingsOf(st.terrain);
     this.grid = this.nav.grid;
     this.flow = this.nav.flow;
     for (let i = 0; i < 512; i++) this.pending.push([]);
@@ -697,16 +723,24 @@ class Battle {
       for (const b of this.squads) {
         if (!b.alive) continue;
         let best: BSquad | null = null, bestScore = 0;
+        const bFlier = (b.st.tags & T_FLIER) !== 0;
+        const sight = b.st.ranged ? Math.max(SIGHT, b.st.range + 300) : SIGHT;
+        const p = this.own2(b.side, b.c2x, b.c2y);
         for (const e of this.sideSquads[1 - b.side]) {
           if (!e.alive) continue;
           if ((e.st.tags & T_FLIER) && !b.st.canHitAir) continue;
-          const dx = idiv(e.c2x - b.c2x, 2), dy = idiv(e.c2y - b.c2y, 2);
-          let score = isqrt(dx * dx + dy * dy);
+          // how far it really is: the straight line for a flier, the route over the river for the rest
+          let d: number;
+          if (bFlier) { const dx = idiv(e.c2x - b.c2x, 2), dy = idiv(e.c2y - b.c2y, 2); d = isqrt(dx * dx + dy * dy); }
+          else { const q = this.own2(b.side, e.c2x, e.c2y); d = costOwn(this.cross, p[0], p[1], q[0], q[1]); }
+          if (d > sight) continue;
+          let score = d;
           if (b.st.prefCls && e.st.wc === b.st.beats) score -= PREF_CLASS_SQUAD;
           if (b.st.raider && e.st.backline) score -= 4000;
           if (!best || score < bestScore || (score === bestScore && e.sideIdx < best.sideIdx)) { best = e; bestScore = score; }
         }
         b.macro = best;
+        if (!best && !b.summon && b.stance === ST_ADVANCE) this.pressTick[b.side] = this.t;
         if (b.st.healer) {
           // Nearest allied squad with wounded soldiers.
           let ht: BSquad | null = null, hd = 0;
@@ -734,8 +768,9 @@ class Battle {
         const d = isqrt(dx * dx + dy * dy);
         const hold = b.st.ranged ? b.st.range - 300 : 0;
         if (d <= hold) continue;
-        const crossRiver = !flier && this.acrossRiver2(ay2, b.macro.c2y);
-        if (crossRiver) { const f = this.flowDir(b.side, b.ax, b.ay); tx = f[0]; ty = f[1]; }
+        // across the river: by the best crossing for this target (route.ts), never along the water
+        const via = flier ? null : this.detour(b.side, b.ax, b.ay, b.macro.c2x, b.macro.c2y);
+        if (via) { const vd = isqrt(via[0] * via[0] + via[1] * via[1]) || 1; tx = idiv(via[0] * 1000, vd); ty = idiv(via[1] * 1000, vd); }
         else { tx = idiv(dx * 1000, d || 1); ty = idiv(dy * 1000, d || 1); }
       } else {
         const f = this.flowDir(b.side, b.ax, b.ay);
@@ -756,6 +791,45 @@ class Battle {
   flowDir(side: Seat, x: number, y: number): readonly [number, number] {
     const d = this.flow[side][cellOf(x, y)];
     return d === 8 ? [0, 0] : DIRS[d];
+  }
+
+  /** A world point in `side`'s own frame (seat 0's coordinates), and back: mirrorPos, exact on cells. */
+  own(side: Seat, x: number, y: number): [number, number] {
+    return side === 0 ? [x, y] : [FIELD_W - 1 - x, FIELD_H - 1 - y];
+  }
+  /** A doubled-centred point (x2 = 2x - 7999) in `side`'s own frame, in cm: exactly mirrored between the seats. */
+  own2(side: Seat, x2: number, y2: number): [number, number] {
+    return side === 0 ? [(x2 + FIELD_W - 1) >> 1, (y2 + FIELD_H - 1) >> 1] : [(FIELD_W - 1 - x2) >> 1, (FIELD_H - 1 - y2) >> 1];
+  }
+  /**
+   * For a ground mover of `side` at (x, y) bound for the doubled-centred point (tx2, ty2): the step towards the next
+   * waypoint of its route when the river is in the way (route.ts), or null when it goes straight there.
+   */
+  detour(side: Seat, x: number, y: number, tx2: number, ty2: number): [number, number] | null {
+    const p = this.own(side, x, y), q = this.own2(side, tx2, ty2);
+    const w = waypointOwn(this.cross, p[0], p[1], q[0], q[1]);
+    if (!w) return null;
+    const g = this.own(side, w[0], w[1]);
+    return [g[0] - x, g[1] - y];
+  }
+  /** Is this soldier (its squad has nothing in sight) close enough to the enemy Keep to besiege it? */
+  siegeReady(s: Sol): boolean {
+    const k = this.keeps[1 - s.side].pos;
+    const dx = k[0] - s.x, dy = k[1] - s.y;
+    return dx * dx + dy * dy <= SIEGE_ZONE * SIEGE_ZONE;
+  }
+  /**
+   * The Keep damage one siege blow of `s` deals: its squad deals its end-of-round Keep damage (sudden death included)
+   * every SIEGE_TICKS, shared over its soldiers' blows; fractions carry over. Summons deal none.
+   */
+  siegeShare(s: Sol): number {
+    const b = s.sq, sq = b.sourceSquad;
+    if (!sq || b.summon) return 0;
+    const per = idiv(squadKeepDamage(sq) * suddenDeathPct(this.st.round), 100);
+    const acc = (this.siegeAcc[b.row] ?? 0) + idiv(per * 1000 * s.st.atk, SIEGE_TICKS * Math.max(1, b.sols.length));
+    const d = Math.trunc(acc / 1000);
+    this.siegeAcc[b.row] = acc - d * 1000;
+    return d;
   }
 
   groundSpeed(speed: number, x: number, y: number, flier: boolean, slow: number): number {
@@ -1379,11 +1453,14 @@ class Battle {
           // Back to the post (hold) or to the spot behind the squad he follows.
           const s2y = 2 * s.y - (FIELD_H - 1);
           dx = idiv(b.t2x - (2 * s.x - (FIELD_W - 1)), 2); dy = idiv(b.t2y - s2y, 2);
-          if (!flier && this.acrossRiver2(s2y, b.t2y)) { const f = this.flowDir(s.side, s.x, s.y); dx = f[0]; dy = f[1]; }
-        } else if (!b.engaged) { dx = b.ax + s.ox - s.x; dy = b.ay + s.oy - s.y; }
+          const via = flier ? null : this.detour(s.side, s.x, s.y, b.t2x, b.t2y);
+          if (via) { dx = via[0]; dy = via[1]; }
+        } else if (!b.macro && !b.summon && this.siegeReady(s)) { this.marchSoldier(s, true); continue; }
+        else if (!b.engaged) { dx = b.ax + s.ox - s.x; dy = b.ay + s.oy - s.y; }
         else if (b.macro) {
           dx = idiv(b.macro.c2x - (2 * s.x - (FIELD_W - 1)), 2); dy = idiv(b.macro.c2y - (2 * s.y - (FIELD_H - 1)), 2);
-          if (!flier && this.acrossRiver2(2 * s.y - (FIELD_H - 1), b.macro.c2y)) { const f = this.flowDir(s.side, s.x, s.y); dx = f[0]; dy = f[1]; }
+          const via = flier ? null : this.detour(s.side, s.x, s.y, b.macro.c2x, b.macro.c2y);
+          if (via) { dx = via[0]; dy = via[1]; }
         } else {
           const f = this.flowDir(s.side, s.x, s.y);
           dx = f[0] * 3; dy = f[1] * 3;
@@ -1596,6 +1673,8 @@ class Battle {
 
   credit(d: Sol, dmg: number, by: Sol | null, tower: number, cause = C_ATTACK, mit = 0): void {
     d.dmgAcc += dmg;
+    // the stall rule counts the armies hurting each other: a Keep's towers shooting besiegers is not a fight
+    if (dmg > 0 && tower < 0) this.lastDamageTick = this.t;
     if (this.record) this.note(d, by ? by.sq.row : tower, cause, dmg, mit, 0);
     if (by) {
       if (!d.killer || dmg > d.killerDmg || (dmg === d.killerDmg && by.key < d.killer.key)) { d.killer = by; d.killerDmg = dmg; }
@@ -1879,7 +1958,6 @@ class Battle {
       }
       if (s.dmgAcc || s.healAcc) {
         this.dealt[(1 - s.side) as Seat] += s.dmgAcc;
-        if (s.dmgAcc > 0) this.lastDamageTick = t;
         if (this.record) {
           // Ledger: what this soldier really lost and regained (no overkill, no overheal).
           const net = s.hp - s.dmgAcc + s.healAcc;
@@ -2022,7 +2100,15 @@ class Battle {
     if (c0 && c1) this.helplessSince = -1;
     else if (this.helplessSince < 0) this.helplessSince = t;
     else if (t - this.helplessSince >= HELPLESS_TICKS) return true;
-    return this.lastDamageTick >= 0 ? t - this.lastDamageTick >= STALL_TICKS : t >= NO_CONTACT_TICKS;
+    const quiet = this.lastDamageTick >= 0 ? t - this.lastDamageTick >= STALL_TICKS : t >= NO_CONTACT_TICKS;
+    if (!quiet) return false;
+    // A march on a Keep (or a siege of one) is not a stall while the other side is not at the enemy's Keep too: the
+    // besieged side has to come back for it, or race it. Both Keeps under siege, the armies nowhere near each other,
+    // is: the fight ends on points, with what both sieges dealt. Nobody pressing at all is a stall as before.
+    const recent = (k: number): boolean => t - k < STALL_TICKS;
+    const p0 = recent(this.pressTick[0]), p1 = recent(this.pressTick[1]);
+    const both = recent(this.siegeTick[0]) && recent(this.siegeTick[1]) && t - Math.max(this.siegeSince[0], this.siegeSince[1]) >= STALL_TICKS;
+    return (!p0 && !p1) || both;
   }
 
   /** Points for `side`: percent of its army value still standing (squad value x share of its soldiers' HP left). */
@@ -2107,7 +2193,7 @@ class Battle {
    * within ~2 m of the wall), ranged stop at 4/5 of their range from it, fliers hold above it.
    * Only where and when the blows land changes: the total is `marchLeft` (see run()).
    */
-  marchSoldier(s: Sol): void {
+  marchSoldier(s: Sol, siege = false): void {
     const loser = (1 - s.side) as Seat;
     const k = this.keeps[loser];
     const sg = sideSign(s.side);
@@ -2128,7 +2214,8 @@ class Battle {
     const dx = gx - s.x, dy = gy - s.y, d2 = dx * dx + dy * dy;
     const wx = ax - s.x, wy = ay - s.y, wd2 = wx * wx + wy * wy;
     const flier = (s.st.tags & T_FLIER) !== 0;
-    const sp = this.groundSpeed(s.st.speed * 2, s.x, s.y, flier, 0);
+    // the march after a wipe goes at double speed; a siege during the fight at the squad's own pace
+    const sp = this.groundSpeed(siege ? s.st.speed : s.st.speed * 2, s.x, s.y, flier, s.slowUntil > this.t ? s.slowPct : 0);
     // distance still to go to the stone, along the march
     const gap = wy * sg;
     const inPlace = ranged
@@ -2136,12 +2223,13 @@ class Battle {
       : d2 <= 90 * 90 || (gap >= 0 && gap <= s.st.radius + 220 && Math.abs(wx) <= 400);
     if (inPlace) {
       s.facing = faceOr(s.facing, wx, wy);
-      if (s.cd <= 0 && this.marchLeft > 0 && !s.st.healer) {
+      if (s.cd <= 0 && (siege ? this.siege[loser] < this.keeps[loser].hpBefore - 1 : this.marchLeft > 0) && !s.st.healer) {
         s.cd += s.st.atk * 100;
         s.anim = 2; s.animUntil = this.t + Math.min(s.st.atk, 10);
         const tgt = keepSource(loser, 2);
         this.emit(EK.attack, s.i, tgt, WEAPON_CODES.indexOf(s.st.weapon), PROJ_CODES.indexOf(s.st.proj), s.st.proj !== 'none' ? this.flight(s.st.proj, isqrt(wd2), 0) : 6);
         const strike: Strike = { kind: 'keep', owner: s, side: s.side, target: null, ax, ay, fx: s.x, fy: s.y, mul: 100, pid: 0, proj: s.st.proj, melee: !s.st.ranged, hill: false, dmg: 0, radius: 0, reflected: false, extra: true, towerSrc: -1, seq: 0 };
+        if (siege) strike.siege = this.siegeShare(s);
         if (s.st.proj !== 'none') this.launch(strike, isqrt(wd2), 0); else this.queueStrike(strike, 6);
       }
       // melee that are not on their spot yet keep pressing in; the rest hold
@@ -2156,17 +2244,28 @@ class Battle {
   keepHitStrike(k: Strike): void {
     const seat = (1 - k.side) as Seat;
     if (k.proj !== 'none') this.emit(EK.impact, k.pid, k.ax, k.ay, PROJ_CODES.indexOf(k.proj), 0);
+    if (k.siege !== undefined) {
+      // A siege blow during the fight: real damage now, but the Keep never falls before the battle is decided.
+      if (this.marching) return;
+      const d = Math.min(k.siege, this.keeps[seat].hpBefore - 1 - this.siege[seat]);
+      if (d <= 0) return;
+      this.siege[seat] += d;
+      if (this.t - this.siegeTick[k.side] >= STALL_TICKS) this.siegeSince[k.side] = this.t;
+      this.siegeTick[k.side] = this.t;
+      this.hitKeep(seat, k.owner ? k.owner.i : -1, d, false, true);
+      return;
+    }
     if (this.marchLeft <= 0) return;
     const d = Math.min(this.marchLeft, this.marchChunk);
     this.marchLeft -= d;
     this.hitKeep(seat, k.owner ? k.owner.i : -1, d, false);
   }
 
-  hitKeep(seat: Seat, src: number, dmg: number, final: boolean): void {
+  hitKeep(seat: Seat, src: number, dmg: number, final: boolean, siege = false): void {
     // Never more than the keep has left: overkill is not damage.
     if (dmg > this.keepHp[seat]) dmg = this.keepHp[seat];
     this.keepHp[seat] = Math.max(0, this.keepHp[seat] - dmg);
-    this.emit(EK.keepHit, seat, src, dmg, this.keepHp[seat], final ? 1 : 0);
+    this.emit(EK.keepHit, seat, src, dmg, this.keepHp[seat], final ? 1 : siege ? 2 : 0);
     const stg = this.stageOf(seat, this.keepHp[seat]);
     if (stg !== this.keepStage[seat]) { this.keepStage[seat] = stg; this.emit(EK.keepStage, seat, stg); }
   }
@@ -2257,7 +2356,8 @@ class Battle {
       end: this.end,
       score: [this.score[0], this.score[1]],
       // Clamped to the keep's life: overkill on a falling keep is not damage taken.
-      keepDamage: [Math.min(this.keepDamage[0], this.keeps[0].hpBefore), Math.min(this.keepDamage[1], this.keeps[1].hpBefore)],
+      // the end-of-round damage plus what sieges dealt during the fight
+      keepDamage: [Math.min(this.keepDamage[0] + this.siege[0], this.keeps[0].hpBefore), Math.min(this.keepDamage[1] + this.siege[1], this.keeps[1].hpBefore)],
       survivors: [this.survivors[0], this.survivors[1]],
       lordXp: [this.lordXp[0] + (this.winner === 0 ? 20 : 8), this.lordXp[1] + (this.winner === 1 ? 20 : 8)],
       ticks: this.fightTicks,
