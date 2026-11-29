@@ -47,7 +47,7 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.mp3': 'audio/mpeg',
   '.ogg': 'audio/ogg', '.webm': 'audio/webm', '.wav': 'audio/wav', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.ktx2': 'image/ktx2',
-  '.hdr': 'application/octet-stream', '.bin': 'application/octet-stream',
+  '.hdr': 'application/octet-stream', '.bin': 'application/octet-stream', '.webmanifest': 'application/manifest+json',
   '.txt': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.map': 'application/json',
 };
 

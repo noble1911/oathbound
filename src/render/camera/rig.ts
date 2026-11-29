@@ -126,6 +126,17 @@ export class CameraRig {
   }
 
   /** Camera position for an orbit (no lift / clamps). */
+  /**
+   * The lens's vertical field of view for a shot's `fov` (degrees, as on a wide screen). On a screen taller than it is
+   * wide (a phone held upright) the view widens so it still covers what a square screen would across: every shot,
+   * the battle director's and the planning home view, keeps its subject in frame. Wider screens are unchanged.
+   */
+  lensFov(fov: number): number {
+    const a = this.engine.camera.aspect;
+    if (!(a < 1)) return fov;
+    return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) / Math.max(0.3, a)));
+  }
+
   orbitPosition(target: THREE.Vector3, yaw: number, pitch: number, dist: number, out = new THREE.Vector3()): THREE.Vector3 {
     const ty = this.ground(target.x, target.z) + 1.2 + target.y;
     const cp = Math.cos(pitch);
@@ -257,7 +268,7 @@ export class CameraRig {
     const zWide = (overview ? 63 : 40) * sgn;
     const halfX = 41;
     const pitch = overview ? 0.86 : HOME_PITCH;
-    const tanV = Math.tan(THREE.MathUtils.degToRad(34 / 2));
+    const tanV = Math.tan(THREE.MathUtils.degToRad(this.lensFov(34) / 2));
     const tanH = tanV * Math.max(0.2, this.engine.camera.aspect);
     const margin = 0.04;
     const sp = Math.sin(pitch);
@@ -494,7 +505,7 @@ export class CameraRig {
       if (d.moved < 4) return;
       this.userInput();
       const h = this.engine.canvas.clientHeight || 1;
-      const metresPerPx = (2 * this.dist * Math.tan(THREE.MathUtils.degToRad(this.fov / 2))) / h;
+      const metresPerPx = (2 * this.dist * Math.tan(THREE.MathUtils.degToRad(this.lensFov(this.fov) / 2))) / h;
       if (d.button === 2) {
         this.rotateBy(-dx * 0.005);
         this.goal.dist = THREE.MathUtils.clamp(this.goal.dist * Math.exp(dy * 0.003), MIN_DIST, MAX_DIST);
@@ -622,8 +633,9 @@ export class CameraRig {
     else if (cam.position.y < Math.max(floor, this.floorY) + 0.5) this.engine.wake();
     if (cam.position.y < this.floorY) cam.position.y = this.floorY;
     if (Math.abs(need - this.lift) > 1e-3) this.engine.wake();
-    if (Math.abs(cam.fov - this.fov) > 1e-3) {
-      cam.fov = this.fov;
+    const lens = this.lensFov(this.fov);
+    if (Math.abs(cam.fov - lens) > 1e-3) {
+      cam.fov = lens;
       cam.updateProjectionMatrix();
       this.engine.sun.updateFrustums();
     }

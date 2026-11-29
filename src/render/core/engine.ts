@@ -163,7 +163,9 @@ export class Engine {
     this.idleFps = Math.min(10, opts.idleFps ?? 0);
     this.pauseOnBlur = opts.pauseOnBlur ?? true;
     this.batterySaver = opts.batterySaver ?? readStr(SAVER_KEY) === '1';
-    this.fpsCap = opts.fpsCap ?? (Number(readStr(FPS_CAP_KEY)) || 0);
+    // a phone's battle runs at 30 fps unless the player chose otherwise (power: DESIGN §9 "Phones")
+    const capKept = readStr(FPS_CAP_KEY);
+    this.fpsCap = opts.fpsCap ?? (capKept !== null && capKept !== '' ? Number(capKept) || 0 : isMobile() ? 30 : 0);
     if (this.batterySaver) this.quality = BATTERY_SAVER;
     this.stats = { fps: 0, frameMs: 0, gpuMs: -1, batterySaver: this.batterySaver, fpsCap: this.fpsCap, drawCalls: 0, triangles: 0, tier: this.quality.tier, auto: this.auto, gpu: this.gpu, width: 0, height: 0 };
     const gl = r.getContext() as WebGL2RenderingContext;

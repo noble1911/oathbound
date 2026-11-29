@@ -539,6 +539,31 @@ area skills against infantry) and re-gears every round.
 - **Camera:** free RTS camera in planning. During battle, a cinematic auto-director that cuts between the frontline, big hits and Lord abilities; you can override it.
 - **UI:** a premium dark-fantasy HUD. The loot screen looks like an ARPG tooltip (rarity colours, affix lines, legendary orange text).
 
+### Phones
+
+A phone is a touch screen whose short side is at most 600 CSS px (`src/ui/device.ts`; `?compact=1` / `?compact=0`
+force it). Tablets keep the desktop layout; touch works there too. Both orientations are supported.
+
+- **The 2D planning board** (`src/ui/board-scene.ts`). Phones plan on it by default: the field from straight above,
+  each squad its battlefield glyph on the rectangle of deploy tiles it takes (§2), the enemy's last-round ghosts,
+  terrain as light washes, the march routes and timings, range rings and the Lord's stance. Held upright the whole field
+  fits; on its side the board frames your half and the river. The 2D / 3D button on the actions rail (or V) switches,
+  remembered per browser, for anyone. While the board is up the 3D renderer draws nothing (idle planning is 0 fps).
+- **Compact layout** (`body.compact`): 13 px type and no key caps; notices as chips; the corner tools as a row
+  (upright) or a column; the actions rail over the foot (upright) or down the side; the shop a strip that scrolls
+  sideways; the squad panel a sheet over the top half (upright, your squads are below it) or a drawer on the right;
+  toasts from the foot. Every control is at least 34 px.
+- **Touch.** A tap on a shop card puts its ghost on free ground in your zone; drag it into place and press **Place** on
+  the rail: letting go never deploys. A drag up out of the shop strip places by dragging (sideways scrolls the strip).
+  A dragged squad or ghost rides 56 px above the finger. One finger on empty ground pans, two pinch. A long press shows
+  any tooltip (a shop unit, an item, a button) and, on a squad, adds it to the selection or takes it out.
+- **Battle.** On a screen taller than it is wide the camera widens its view to cover what a square screen would, so
+  the director's shots and the planning home view keep their subject in frame.
+- **Power.** Phones start on the low tier, battles cap at 30 fps unless the player chose otherwise, and the title
+  shows a still instead of the live battle.
+- **Install.** `app.webmanifest` and the home-screen meta tags let a phone add the game to its home screen and run it
+  fullscreen, without the browser's bars.
+
 ## 10. Multiplayer
 
 The same infrastructure as v1 (cue-club pattern):

@@ -17,6 +17,7 @@ import { decodeReplay } from '../sim/index.ts';
 import type { BackdropHandle, SceneAdapter } from './scene-adapter.ts';
 import type { TitleMatchup } from './title-matchup.ts';
 import { loadState } from './loading.ts';
+import { isPhone } from './device.ts';
 
 const Q = new URLSearchParams(location.search);
 const num = (k: string, d: number): number => (Q.get(k) !== null && Number.isFinite(Number(Q.get(k))) ? Number(Q.get(k)) : d);
@@ -183,7 +184,8 @@ export class TitleBattle {
   // ------------------------------------------------------------------ rest
 
   private wantStill(): boolean {
-    return this.idle || !!this.motion?.matches || !!this.scene?.power?.().batterySaver;
+    // a phone rests on a still too: its battery is worth more than the backdrop
+    return this.idle || !!this.motion?.matches || !!this.scene?.power?.().batterySaver || isPhone();
   }
 
   /** Move or rest, as idleness, the motion preference and the battery saver say. Call after any of them changed. */

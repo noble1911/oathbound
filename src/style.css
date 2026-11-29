@@ -1571,6 +1571,14 @@ body.compact { --hud-h: 2.8rem; --hud-under: 3.1rem; --c-row: calc(var(--hud-h) 
 /* a finger: no text selection callout on a long press, and the shop strip scrolls sideways only (a drag up places) */
 body.compact { -webkit-touch-callout: none; }
 .compact .shop { touch-action: pan-x; }
+/* toasts rise from the foot on a phone (in the middle they sit on what they talk about) */
+.compact .toasts { padding-top: 0; justify-content: flex-end; padding-bottom: calc(var(--c-foot) + 4.4rem + env(safe-area-inset-bottom)); }
+/* the results (portrait): the card under the corner tools */
+body.compact.portrait .results { padding-top: 3.6rem; }
+/* the Lord pick (portrait): its title under the corner tools */
+body.compact.portrait .lordpick { padding-top: 3.6rem; }
+/* the battle (portrait): the corner tools a column down the right, clear of the score in the middle */
+body.compact.portrait:has(.battle) .shell .corner { flex-direction: column; top: calc(var(--hud-under) + 2.6rem); }
 /* while a dialog is up, the corner tools step aside (they would sit on its heading) */
 body.compact:has(.modal) .shell .corner { display: none; }
 /* the corner tools: a row of small buttons (portrait: on the resources' row, at the right) */

@@ -69,7 +69,7 @@ try {
   await p.keyboard.press('Escape');
   await sleep(300);
   const rail0 = await p.$$eval('.ptools button', (bs) => bs.map((b) => [b.dataset.act, b.querySelector('kbd')?.textContent ?? '']));
-  check(['undo', 'routes', 'all', 'next', 'camera'].every((a) => rail0.some(([x]) => x === a)), `actions rail, nothing selected: ${rail0.map(([a, k]) => `${a}[${k}]`).join(' ')}`);
+  check(['undo', 'routes', 'all', 'view', 'camera'].every((a) => rail0.some(([x]) => x === a)), `actions rail, nothing selected: ${rail0.map(([a, k]) => `${a}[${k}]`).join(' ')}`);
   check(rail0.every(([, k]) => k), 'every action shows its key');
   check(!(await p.$('.ptools .pt-mirror')) && !(await p.$('.ptools .pt-snap')), 'no Mirror or Grid buttons');
 
