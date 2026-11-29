@@ -1,6 +1,6 @@
 # Oathbound v2: balance report
 
-The gated numbers come from `node tools/tournament.ts --fields hard:60,normal:60,classic:2 --full --seed0 6100000`: Hard
+The gated numbers come from `node tools/tournament.ts --fields hard:60,normal:60,classic:2 --full --seed0 9900000`: Hard
 against Hard and Normal against Normal (12 Lords, 7920 matches each) and the classic tournament of the six bot
 strategies (10 224 matches). Every entry plays every other entry from both seats. `--full` prints the whole report per
 field: the match-length histogram, the margin of victory, and the per-unit and per-legendary tables.
@@ -11,7 +11,70 @@ To re-tune:
 
 Both rewrite `src/sim/data/balance.ts`. Run one tuner at a time.
 
-## Current report: Lord stance and formations (2026-11-18)
+## Current report: the deploy grid and the speed pass (2026-11-29)
+
+Two changes (DESIGN §2 "The deploy grid", §3 "March speeds"):
+
+1. **Deploy grid.** Squads stand on 2 m tiles, each on its own rectangle (`squadTiles`) instead of a footprint circle.
+   The bots place through the same rules (`freeSpotNear` / `snapToGrid`); a bot that wants a squad wide and has no
+   room for the line where it stands moves it to the nearest ground that fits.
+2. **Speed pass.** March speeds squeezed from 3.6:1 (cavalry 32 against Golems 9) to about 2:1 among the line units:
+   Cavaliers 21, Wraith Riders and Mamluks 20, Pegasi 21, Djinn and Wyverns 19, Bone Drakes and Camel Archers 18,
+   Dragons 17, Berserkers and Scimitars 16, Knights and Grave Knights 12, Golems 10; the flying Lords Skylady 20,
+   Drake Rider 19, Roc Rider 20. Raiders' extra aggro 12 m -> 6 m (`RAIDER_AGGRO`). Hard's speed stagger now measures
+   against a Golem's 10 (`STAGGER_REF`), Normal's against a Knight's 12.
+
+Same seeds before and after (`--fields hard:20,normal:20 --seed0 7100000`, 2640 matches a field, about ±4 per Lord):
+
+| Hard, Lords | Range |
+|---|---|
+| before both | 45.2 (marshal) to 52.7 |
+| + grid | 42.7 (marshal) to 59.1 (ossuary) |
+| + grid + speeds, untuned | 34.1 (skylady) to 63.4 (sultana) |
+
+Re-tune: `--fields hard:24 --tune 8 --tune-what units,lords,factions --seed0 8100000`. The faction multipliers ran
+into the tuner's 900 / 1100 bounds (Kingdom 900, Caliphate 1100) with Caliphate still at 45, so one hand step moved
+every Caliphate unit +1 and every Kingdom unit -1 in `UNIT_POWER`, the Grand Vizier 123 -> 135 and the Warden
+113 -> 106. Reserves: `--fields normal:40,classic:2 --tune 6 --tune-what reserve --seed0 9500000`, then one hand step
+on Normal (Warden 304 -> 294, Death Knight 327 -> 340, Roc Rider 289 -> 298). Reserve steps are about three times as
+strong as the "6 per mille per point" the tuner assumes: a 40 per mille step moved the Death Knight 19 points.
+
+### Gates (`--seed0 9900000`; the Normal row after its hand step, on the same seeds)
+
+| Gate | Final | Target |
+|---|---|---|
+| **Hard**: seat 0 | **49.6** | < 52 |
+| Kingdom / Ashen / Caliphate | **49.2 / 48.4 / 52.4** | 46–54 |
+| Lords | **46.9 (archmage) to 53.7 (rocrider)** | 45–55 |
+| Units | **41.2 (trebuchet) to 59.6 (sun_priest)** | 40–60 |
+| Legendaries | **45.0 to 55.1** | 40–60 |
+| Rounds / past 12 | **8.72 / 0.0%** | 8–11, < 5% |
+| **Normal**: seat 0 | **48.4** | < 52 |
+| Kingdom / Ashen / Caliphate | **49.5 / 49.2 / 51.3** | 46–54 |
+| Lords | **45.8 (drakerider) to 53.9 (ossuary)** | 45–55 |
+| Units | **43.4 (skeleton) to 61.2 (knights) ⚠** | 40–60 |
+| Legendaries | **41.7 to 59.5** | 40–60 |
+| Rounds / past 12 | **8.85 / 0.8%** | 8–11, < 5% |
+| **Classic**: seat 0 | **50.2** | < 52 |
+| Kingdom / Ashen / Caliphate | **48.7 / 51.0 / 50.3** | 46–54 |
+| Lords | **45.0 (marshal) to 54.4 (ossuary)** | 45–55 |
+| Units | **38.7 (djinn) ⚠ to 61.4 (knights) ⚠** | 40–60 |
+| Legendaries | **44.5 to 59.2** | 40–60 |
+| Rounds / past 12 | **8.82 / 1.2%** | 8–11, < 5% |
+
+**Every Lord and faction gate is met in all three fields.** Hard meets every gate. The misses are units in the weaker
+planners' fields: Knights read 61.2 / 61.4 (they were tuned up on Hard for their lost reach, and the weaker planners
+do not stagger them), and the Djinn 38.7 in the classic field. The Normal hand step was checked on the gate seeds,
+not on fresh ones.
+
+### Open
+
+- Knights in the Normal / classic fields (61): a Hard-neutral fix is in the planners (Normal's stagger), not in
+  `UNIT_POWER`.
+- The faction multipliers sit on the tuner's bounds; widening them (or a uniform per-faction `UNIT_POWER` rescale)
+  is the next lever if a faction drifts again.
+
+## Report: Lord stance and formations (2026-11-18)
 
 Two features, built and balanced one after the other (`docs/reviews/GAMEPLAY-2026-11-16.md`, `POSITIONING-AND-ECONOMY.md`
 #7 and #8; DESIGN §3 "Formation", §4 "Stance"):

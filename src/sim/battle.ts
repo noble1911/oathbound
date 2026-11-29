@@ -53,6 +53,8 @@ const CRIT_MULT = 150;
 const LEVEL_HP = LEVEL_HP_PCT;
 const LEVEL_DMG = LEVEL_DMG_PCT;
 const AGGRO = 1400;
+/** Raiders (cavalry, pegasi) also pick up enemies this much further out (cm): their pull toward the backline. */
+export const RAIDER_AGGRO = 600;
 /** Lord stances (LordStance in types.ts): a Lord told to hold or to follow is tethered to a spot. He chases only what
  *  stands within HOLD_LEASH of it (a ranged Lord: his range + 3 m) and walks back to it. (A holding Lord is released
  *  by an enemy within HOLD_WATCH, which is wider, so the leash only ever binds a following one.) */
@@ -1343,7 +1345,7 @@ class Battle {
       const taunter = s.tauntUntil > t ? s.tauntBy : null;
       if (taunter && taunter.alive && this.canHit(s, taunter)) s.target = taunter;
       else if (!tgt || !this.canHit(s, tgt) || (t + s.key) % 6 === 0) {
-        const r = st.ranged ? st.range + 300 : AGGRO + (b.engaged && b.stance === ST_ADVANCE ? 800 : 0) + (st.raider ? 1200 : 0);
+        const r = st.ranged ? st.range + 300 : AGGRO + (b.engaged && b.stance === ST_ADVANCE ? 800 : 0) + (st.raider ? RAIDER_AGGRO : 0);
         s.target = this.findTarget(s, r);
       }
       let vx = 0, vy = 0;

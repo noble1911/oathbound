@@ -208,7 +208,8 @@ describe('every skill triggers and has its effect', () => {
     chain_lightning: { mine: [['mages', 2, [4000, 3000], 'chain_lightning'], ['knights', 2, front]], theirs: [['militia', 1, front]] },
     frost_nova: { mine: [['mages', 4, front, 'frost_nova']], theirs: [['cavaliers', 2, front]] },
     // (Giants beat Line: the Golem hurts the Knights enough for the clerics to mend them.)
-    mending_light: { mine: [['clerics', 4, [4000, 3000], 'mending_light'], ['knights', 2, front]], theirs: [['berserkers', 2, front], ['golem', 2, [4600, 3900]]] },
+    // Lv1 Knights: Lv2 ones (tuned up with the speed pass) win without falling below the trigger's 70% life
+    mending_light: { mine: [['clerics', 4, [4000, 3000], 'mending_light'], ['knights', 1, front]], theirs: [['berserkers', 2, front], ['golem', 2, [4600, 3900]]] },
     shield_wall: { mine: [['knights', 2, front, 'shield_wall']], theirs: [['berserkers', 1, front]] },
     war_cry: { mine: [['militia', 4, front, 'war_cry'], ['berserkers', 1, [4700, 3900]]], theirs: [['knights', 2, front], ['knights', 2, [4700, 3900]]] },
     cleave: { mine: [['berserkers', 2, front, 'cleave']], theirs: [['militia', 1, front], ['militia', 1, [4500, 3900]]] },

@@ -258,7 +258,7 @@ function placeFor(u: UnitType | 'lord', squads: readonly Squad[], lord: LordId |
  * against a fixed reference (a Knight's pace), half-way from its lane's row, so slow squads stand in front and fast
  * ones further back. Normal never re-forms, so this happens once, when the squad is deployed.
  */
-const NORMAL_STAGGER_REF = 11;
+const NORMAL_STAGGER_REF = 12;
 const NORMAL_STAGGER_PCT = 50;
 function normalDepth(u: UnitType, want: Vec2): Vec2 {
   const d = UNITS[u];
@@ -375,8 +375,8 @@ export interface BotKnobs {
   noFormation: boolean;
 }
 const KNOBS: { base: BotKnobs; x: BotKnobs } = {
-  base: { musterMin: 6000, musterEdge: 1.15, musterAfterLoss: true, relocateMin: 800, staggerRef: 9, levelBias: 0.5, noMuster: false, noStance: false, noFormation: false },
-  x: { musterMin: 6000, musterEdge: 1.15, musterAfterLoss: true, relocateMin: 800, staggerRef: 9, levelBias: 0.5, noMuster: false, noStance: false, noFormation: false },
+  base: { musterMin: 6000, musterEdge: 1.15, musterAfterLoss: true, relocateMin: 800, staggerRef: 10, levelBias: 0.5, noMuster: false, noStance: false, noFormation: false },
+  x: { musterMin: 6000, musterEdge: 1.15, musterAfterLoss: true, relocateMin: 800, staggerRef: 10, levelBias: 0.5, noMuster: false, noStance: false, noFormation: false },
 };
 /** Set the experimental knobs of 'hardx' (review tooling only; the game never calls this). */
 export function setBotKnobs(k: Partial<BotKnobs>): void { Object.assign(KNOBS.x, KNOBS.base, k); }
@@ -702,8 +702,8 @@ function speedStagger(p: PlayerState, out: Map<number, Vec2>, frontY: number, re
 
 /** Hard staggers its melee by speed (switchable for the review scripts). */
 const HARD_SPEED_SYNC = true;
-/** The pace the stagger is measured against: the slowest melee unit of any roster (a Golem, 9). */
-const STAGGER_REF = 9;
+/** The pace the stagger is measured against: the slowest melee unit of any roster (a Golem, 10). */
+const STAGGER_REF = 10;
 
 /**
  * Move squads to their layout spots (seat 0 frame), resolving the order so they never overlap on the way. Only what

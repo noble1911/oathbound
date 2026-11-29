@@ -23,7 +23,7 @@ const rows: Record<UnitType, Row> = {
   berserkers: {
     class: 'line',
     name: 'Berserkers', role: 'Melee DPS', cost: 150, squadSize: 6, tags: ['infantry'], weapon: 'axe', damageType: 'physical', projectile: 'none',
-    hp: 176, dmg: 19, attackTicks: 16, range: 130, speed: 17, radius: 50, armor: 10, magicResist: 0, lifesteal: 20,
+    hp: 176, dmg: 19, attackTicks: 16, range: 130, speed: 16, radius: 50, armor: 10, magicResist: 0, lifesteal: 20,
   },
   archers: {
     class: 'ranged',
@@ -33,12 +33,12 @@ const rows: Record<UnitType, Row> = {
   knights: {
     class: 'line',
     name: 'Knights', role: 'Tank', cost: 200, squadSize: 4, tags: ['armored', 'infantry'], weapon: 'lance', damageType: 'physical', projectile: 'none',
-    hp: 400, dmg: 23, attackTicks: 26, range: 170, speed: 11, radius: 60, armor: 60, magicResist: 0,
+    hp: 400, dmg: 23, attackTicks: 26, range: 170, speed: 12, radius: 60, armor: 60, magicResist: 0,
   },
   cavaliers: {
     class: 'cavalry',
     name: 'Cavaliers', role: 'Flanker', cost: 200, squadSize: 4, tags: ['mounted'], weapon: 'sword', damageType: 'physical', projectile: 'none',
-    hp: 400, dmg: 31, attackTicks: 22, range: 160, speed: 32, radius: 70, armor: 20, magicResist: 0, traits: ['charge', 'raider'],
+    hp: 400, dmg: 31, attackTicks: 22, range: 160, speed: 21, radius: 70, armor: 20, magicResist: 0, traits: ['charge', 'raider'],
   },
   mages: {
     class: 'magic',
@@ -53,7 +53,7 @@ const rows: Record<UnitType, Row> = {
   pegasus: {
     class: 'air',
     name: 'Pegasus Knights', role: 'Air raider', cost: 200, squadSize: 3, tags: ['flier', 'mounted'], weapon: 'lance', damageType: 'physical', projectile: 'none',
-    hp: 150, dmg: 24, attackTicks: 20, range: 170, speed: 28, radius: 70, armor: 10, magicResist: 30, traits: ['raider'],
+    hp: 150, dmg: 24, attackTicks: 20, range: 170, speed: 21, radius: 70, armor: 10, magicResist: 30, traits: ['raider'],
   },
   ballista: {
     class: 'siege',
@@ -69,17 +69,17 @@ const rows: Record<UnitType, Row> = {
   golem: {
     class: 'giant',
     name: 'Stone Golem', role: 'Giant tank', cost: 400, squadSize: 1, tags: ['large', 'armored'], weapon: 'fists', damageType: 'physical', projectile: 'none',
-    hp: 3400, dmg: 80, attackTicks: 36, range: 260, speed: 9, radius: 160, armor: 35, magicResist: 10, splash: 250, traits: ['stomp', 'crushing'],
+    hp: 3400, dmg: 80, attackTicks: 36, range: 260, speed: 10, radius: 160, armor: 35, magicResist: 10, splash: 250, traits: ['stomp', 'crushing'],
   },
   wyvern: {
     class: 'air',
     name: 'Wyvern Riders', role: 'Heavy air', cost: 300, squadSize: 2, tags: ['flier', 'large', 'mounted'], weapon: 'axe', damageType: 'physical', projectile: 'none',
-    hp: 720, dmg: 55, attackTicks: 30, range: 220, speed: 23, radius: 120, armor: 25, magicResist: 10,
+    hp: 720, dmg: 55, attackTicks: 30, range: 220, speed: 19, radius: 120, armor: 25, magicResist: 10,
   },
   dragon: {
     class: 'air',
     name: 'Dragon', role: 'Late game', cost: 500, squadSize: 1, tags: ['flier', 'large'], weapon: 'breath', damageType: 'magic', projectile: 'firebreath',
-    hp: 2800, dmg: 45, attackTicks: 30, range: 700, speed: 20, radius: 200, armor: 20, magicResist: 30, splash: 400, traits: ['cone'], minRound: 5,
+    hp: 2800, dmg: 45, attackTicks: 30, range: 700, speed: 17, radius: 200, armor: 20, magicResist: 30, splash: 400, traits: ['cone'], minRound: 5,
   },
 
   // ---------------------------------------------------------------- The Ashen Covenant (undead)
@@ -93,7 +93,7 @@ const rows: Record<UnitType, Row> = {
     class: 'line',
     faction: 'ashen', like: 'knights', basic: true,
     name: 'Grave Knights', role: 'Heavy infantry', cost: 200, squadSize: 4, tags: ['armored', 'infantry'], weapon: 'sword', damageType: 'physical', projectile: 'none',
-    hp: 330, dmg: 24, attackTicks: 26, range: 160, speed: 11, radius: 60, armor: 55, magicResist: 0, lifesteal: 10,
+    hp: 330, dmg: 24, attackTicks: 26, range: 160, speed: 12, radius: 60, armor: 55, magicResist: 0, lifesteal: 10,
   },
   bone_archer: {
     class: 'ranged',
@@ -108,7 +108,7 @@ const rows: Record<UnitType, Row> = {
     // charge). On the wheel they are Cavalry all the same.
     name: 'Wraith Riders', role: 'Spectral flanker', cost: 200, squadSize: 4, tags: [], weapon: 'sword', damageType: 'physical', projectile: 'none',
     // Ethereal: blades pass through them (45% armor), magic bites deeper (-40% resistance).
-    hp: 330, dmg: 32, attackTicks: 22, range: 160, speed: 30, radius: 70, armor: 45, magicResist: -40, traits: ['charge', 'raider'],
+    hp: 330, dmg: 32, attackTicks: 22, range: 160, speed: 20, radius: 70, armor: 45, magicResist: -40, traits: ['charge', 'raider'],
   },
   grave_acolyte: {
     class: 'magic',
@@ -121,7 +121,7 @@ const rows: Record<UnitType, Row> = {
     faction: 'ashen', like: 'wyvern',
     name: 'Bone Drake', role: 'Heavy air', cost: 300, squadSize: 1, tags: ['flier', 'large'], weapon: 'axe', damageType: 'physical', projectile: 'none',
     // Arrows rattle through its ribs: 40% of all physical damage is lost on it; magic is the answer.
-    hp: 1500, dmg: 95, attackTicks: 30, range: 240, speed: 22, radius: 160, armor: 40, magicResist: 0, splash: 200,
+    hp: 1500, dmg: 95, attackTicks: 30, range: 240, speed: 18, radius: 160, armor: 40, magicResist: 0, splash: 200,
   },
   corpse_catapult: {
     class: 'siege',
@@ -134,7 +134,7 @@ const rows: Record<UnitType, Row> = {
     class: 'giant',
     faction: 'ashen', like: 'golem',
     name: 'Bone Golem', role: 'Giant', cost: 400, squadSize: 1, tags: ['large', 'armored'], weapon: 'fists', damageType: 'physical', projectile: 'none',
-    hp: 3100, dmg: 85, attackTicks: 34, range: 260, speed: 9, radius: 160, armor: 30, magicResist: 0, splash: 250, traits: ['stomp', 'crushing'],
+    hp: 3100, dmg: 85, attackTicks: 34, range: 260, speed: 10, radius: 160, armor: 30, magicResist: 0, splash: 250, traits: ['stomp', 'crushing'],
   },
 
   // ---------------------------------------------------------------- The Sun Caliphate (desert empire)
@@ -148,19 +148,19 @@ const rows: Record<UnitType, Row> = {
     class: 'line',
     faction: 'caliphate', like: 'berserkers', basic: true,
     name: 'Scimitar Guard', role: 'Line infantry', cost: 150, squadSize: 6, tags: ['infantry'], weapon: 'sword', damageType: 'physical', projectile: 'none',
-    hp: 172, dmg: 19, attackTicks: 15, range: 130, speed: 17, radius: 50, armor: 15, magicResist: 0,
+    hp: 172, dmg: 19, attackTicks: 15, range: 130, speed: 16, radius: 50, armor: 15, magicResist: 0,
   },
   camel_archer: {
     class: 'ranged',
     faction: 'caliphate', like: 'archers', basic: true,
     name: 'Camel Archers', role: 'Mounted ranged', cost: 200, squadSize: 4, tags: ['mounted'], weapon: 'bow', damageType: 'physical', projectile: 'arrow',
-    hp: 150, dmg: 15, attackTicks: 28, range: 1800, speed: 24, radius: 70, armor: 10, magicResist: 0, traits: ['backline'],
+    hp: 150, dmg: 15, attackTicks: 28, range: 1800, speed: 18, radius: 70, armor: 10, magicResist: 0, traits: ['backline'],
   },
   mamluk: {
     class: 'cavalry',
     faction: 'caliphate', like: 'cavaliers', basic: true,
     name: 'Mamluk Lancers', role: 'Shock cavalry', cost: 200, squadSize: 4, tags: ['mounted', 'armored'], weapon: 'lance', damageType: 'physical', projectile: 'none',
-    hp: 335, dmg: 32, attackTicks: 24, range: 180, speed: 28, radius: 70, armor: 35, magicResist: 0, traits: ['charge', 'raider'],
+    hp: 335, dmg: 32, attackTicks: 24, range: 180, speed: 20, radius: 70, armor: 35, magicResist: 0, traits: ['charge', 'raider'],
   },
   djinn_binder: {
     class: 'magic',
@@ -179,7 +179,7 @@ const rows: Record<UnitType, Row> = {
     // Plays like Pegasus Knights, not Wyverns (a light flier). Wind-blades: melee that deals magic damage.
     faction: 'caliphate', like: 'pegasus',
     name: 'Bound Djinn', role: 'Air striker', cost: 300, squadSize: 2, tags: ['flier'], weapon: 'sword', damageType: 'magic', projectile: 'none',
-    hp: 520, dmg: 50, attackTicks: 28, range: 220, speed: 24, radius: 110, armor: 0, magicResist: 15, splash: 150,
+    hp: 520, dmg: 50, attackTicks: 28, range: 220, speed: 19, radius: 110, armor: 0, magicResist: 15, splash: 150,
   },
   war_elephant: {
     class: 'giant',
@@ -191,7 +191,7 @@ const rows: Record<UnitType, Row> = {
     class: 'giant',
     faction: 'caliphate', like: 'golem',
     name: 'Sand Golem', role: 'Regenerating giant', cost: 300, squadSize: 1, tags: ['large'], weapon: 'fists', damageType: 'physical', projectile: 'none',
-    hp: 2000, dmg: 60, attackTicks: 34, range: 250, speed: 9, radius: 150, armor: 20, magicResist: 20, splash: 200, regen: 15, traits: ['stomp'],
+    hp: 2000, dmg: 60, attackTicks: 34, range: 250, speed: 10, radius: 150, armor: 20, magicResist: 20, splash: 200, regen: 15, traits: ['stomp'],
   },
   sun_mirror: {
     class: 'siege',

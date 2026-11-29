@@ -140,6 +140,13 @@ The battlefield is continuous (only placement uses the 2 m deploy grid, §2): **
 - Player 0 deploys in y ∈ [4, 40] and their Keep is at y = 0.
 - Player 1 deploys in y ∈ [80, 116] and their Keep is at y = 120.
 - The field is **mirrored** for fairness: player 1's terrain is player 0's rotated 180°.
+- **March speeds are kept within about 2:1 among the units that fight in the line** (2026-11-29): Golems 2.0 m/s,
+  Knights 2.4, infantry 2.6 to 3.2, Berserkers 3.2, fliers 3.4 to 4.2, cavalry 4.0 to 4.2 (Lords alike: the flying Lords
+  3.8 to 4.0). Siege stays slow (1.4 to 1.8). With 20 m from the zone's front edge to the river, a squad twice as fast
+  as another must start 20 m behind it to arrive together, which the 36 m deep zone allows; at the old 3.6:1 (cavalry
+  6.4 m/s against Golems 1.8) it needed 51 m, so slow-front / fast-back timing (Sync, Hard's speed stagger) could not
+  be built. Raiders pick up enemies 6 m beyond the usual aggro range (`RAIDER_AGGRO`, was 12 m), so a screen has time
+  to meet them before they turn onto the backline.
 
 A squad is N identical soldiers with shared orders. Each soldier has its own HP and position.
 

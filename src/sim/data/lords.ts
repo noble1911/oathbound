@@ -127,7 +127,7 @@ export const LORDS: Record<LordId, LordDef> = {
   skylady: {
     id: 'skylady', class: 'air', faction: 'kingdom', name: 'Ione', title: 'Skylady', modelId: 'lord_skylady', weapon: 'lance', damageType: 'physical', projectile: 'none',
     signature: ['pegasus', 'archers'], tags: ['flier', 'mounted'],
-    hp: 700, dmg: 38, attackTicks: 20, range: 180, speed: 26, armor: 15, magicResist: 30, splash: 0,
+    hp: 700, dmg: 38, attackTicks: 20, range: 180, speed: 20, armor: 15, magicResist: 30, splash: 0,
     passive: 'Loot picks show 4 items instead of 3',
     ability: 'skyfall', abilityName: 'Skyfall', abilityText: 'Dives onto the furthest enemy ranged squad, striking everything within 4 m.',
   },
@@ -163,7 +163,7 @@ export const LORDS: Record<LordId, LordDef> = {
   drakerider: {
     id: 'drakerider', class: 'air', faction: 'ashen', name: 'Nyssara', title: 'Drake Rider', modelId: 'lord_drakerider', weapon: 'lance', damageType: 'physical', projectile: 'none',
     signature: ['wraith_rider', 'bone_archer'], tags: ['flier', 'mounted'],
-    hp: 760, dmg: 38, attackTicks: 22, range: 200, speed: 24, armor: 20, magicResist: 25, splash: 0,
+    hp: 760, dmg: 38, attackTicks: 22, range: 200, speed: 19, armor: 20, magicResist: 25, splash: 0,
     passive: `Squads move ${DRAKE_SPEED_PCT}% faster`,
     ability: 'plague_breath', abilityName: 'Plague Breath', abilityText: `Dives onto the densest enemy cluster within ${PLAGUE_REACH / 100} m and breathes plague: ${PLAGUE_PCT}% of her damage as magic within ${PLAGUE_RADIUS / 100} m, then ${PLAGUE_BURN_BASE} (+${PLAGUE_BURN_PER_LEVEL} per Lord level) damage a second for 3 s.`,
   },
@@ -185,7 +185,7 @@ export const LORDS: Record<LordId, LordDef> = {
   rocrider: {
     id: 'rocrider', class: 'air', faction: 'caliphate', name: 'Amira', title: 'Roc Rider', modelId: 'lord_rocrider', weapon: 'bow', damageType: 'physical', projectile: 'arrow',
     signature: ['camel_archer', 'mamluk'], tags: ['flier', 'mounted'],
-    hp: 680, dmg: 30, attackTicks: 26, range: 1800, speed: 26, armor: 10, magicResist: 30, splash: 0,
+    hp: 680, dmg: 30, attackTicks: 26, range: 1800, speed: 20, armor: 10, magicResist: 30, splash: 0,
     passive: `Archer squads deal +${ROC_RANGED_PCT}% damage`,
     ability: 'talon', abilityName: 'Talon Strike', abilityText: `Her roc seizes the toughest enemy within ${TALON_REACH / 100} m that is not Large, strikes it for ${TALON_PCT}% of her damage and drops it ${TALON_THROW / 100} m towards her lines, stunned for ${TALON_STUN / 20} s.`,
   },

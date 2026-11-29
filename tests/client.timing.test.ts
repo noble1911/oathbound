@@ -86,9 +86,9 @@ describe('placement helpers', () => {
     const r = syncBySpeed(group, [], 0, 'marshal', terrain, [])!;
     expect(r).not.toBeNull();
     const at = (id: number) => r.spots.get(id)!.pos;
-    // knights (2.2 m/s) stand furthest forward, cavaliers (6.4 m/s) furthest back
-    expect(at(1)[1]).toBeGreaterThanOrEqual(at(3)[1]);
-    expect(at(3)[1]).toBeGreaterThan(at(2)[1]);
+    // the slow foot (knights 2.4 m/s, militia in a line) stand forward, cavaliers (4.2 m/s) held furthest back
+    expect(at(2)[1]).toBeLessThan(Math.min(at(1)[1], at(3)[1]));
+    expect(Math.max(at(1)[1], at(3)[1])).toBe(3800); // the slowest on the front row
     const secs = group.map((q) => marchOf({ ...q, pos: at(q.id) }, 'marshal', 0, terrain, [], frontLine(0, [])).river!.sec);
     // within a tile's march of each other (squads stand on whole 2 m tiles)
     expect(Math.max(...secs) - Math.min(...secs)).toBeLessThan(1);

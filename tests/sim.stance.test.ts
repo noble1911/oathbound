@@ -179,9 +179,9 @@ describe('Lord stance: the battle obeys it', () => {
     const free = track(decodeReplay(simulateBattle(s).replay), 0, lead.id);
     expect(applyIntent(s, 0, { t: 'stance', stance: 'follow', squad: lead.id }).ok).toBe(true);
     const tr = track(decodeReplay(simulateBattle(s).replay), 0, lead.id);
-    // once she has caught up (frame 22 = 11 s) and until the first blows, she is FOLLOW_BEHIND behind the squad's centre
+    // once she has caught up (frame 24 = 12 s) and until the first blows, she is FOLLOW_BEHIND behind the squad's centre
     let n = 0, ahead = 0;
-    for (let f = 22; f < tr.length; f++) {
+    for (let f = 24; f < tr.length; f++) {
       const { lord, squad } = tr[f];
       if (!lord || !squad || squad[1] > 5200) break;
       expect(Math.abs(lord[0] - squad[0])).toBeLessThan(250);

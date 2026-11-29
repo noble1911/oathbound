@@ -1025,15 +1025,20 @@ export class PlanningScreen {
     const change = this.squadsShown().filter((q) => ids.includes(q.id) && canForm(q.type) && formationOf(q) !== f);
     if (!change.length) return false;
     const before = new Map(change.map((q) => [q.id, formationOf(q)] as const));
+    // a squad with no room for the new shape steps aside (applyFormations): its undo takes it back as well
+    const spots = new Map(change.map((q) => [q.id, [q.pos[0], q.pos[1]] as Vec2] as const));
     sound.click();
     const who = change.length > 1 ? `${change.length} squads` : unitName(change[0]!.type, me.lord);
-    this.pushUndo(`${FORMATION_LABEL[f].toLowerCase()} ${who}`, () => this.applyFormations(new Map([...before].filter(([id]) => this.squad(id)))));
+    this.pushUndo(`${FORMATION_LABEL[f].toLowerCase()} ${who}`, () => this.applyFormations(new Map([...before].filter(([id]) => this.squad(id))), spots));
     this.applyFormations(new Map(change.map((q) => [q.id, f] as const)));
     return true;
   }
 
-  /** Show and send formations (no undo entry): one redraw of the army, then the intents. */
-  private applyFormations(want: Map<number, Formation>): boolean {
+  /**
+   * Show and send formations (no undo entry): one redraw of the army, then the intents. `home`: where squads stood
+   * before (an undo): a squad that stepped aside goes back there, after the others have re-formed in place.
+   */
+  private applyFormations(want: Map<number, Formation>, home?: Map<number, Vec2>): boolean {
     const me = this.me;
     if (!me || me.ready || !want.size) return false;
     // The grid (DESIGN §2): the new shape takes other tiles around the same centre. Where they are not free, a squad
@@ -1041,9 +1046,19 @@ export class PlanningScreen {
     const out: Intent[] = [];
     const blocked: string[] = [];
     let shown = this.squadsShown();
-    for (const [id, f] of want) {
+    const away = (id: number) => { const h = home?.get(id), q = shown.find((x) => x.id === id); return !!h && !!q && (h[0] !== q.pos[0] || h[1] !== q.pos[1]); };
+    const order = [...want].sort(([a], [b]) => Number(away(a)) - Number(away(b)));
+    for (const [id, f] of order) {
       const sq = shown.find((q) => q.id === id);
       if (!sq) continue;
+      const h = home?.get(id);
+      if (h && away(id) && onDeployGrid(this.seat, sq.type, f, h) && !overlappingSquad(shown, sq.type, h, id, f)) {
+        this.pend.set(id, { pos: h });
+        this.pendForm.set(id, f);
+        out.push({ t: 'move', squad: id, pos: h, formation: f });
+        shown = this.squadsShown();
+        continue;
+      }
       const fits = onDeployGrid(this.seat, sq.type, f, sq.pos) && !overlappingSquad(shown, sq.type, sq.pos, id, f);
       let pos: Vec2 | null = null;
       if (!fits) {

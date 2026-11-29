@@ -141,10 +141,15 @@ try {
     await sleep(600);
     const f1 = await army();
     check(f1.filter((q) => able.includes(q.id)).every((q) => q.formation === want), `R sets the selection ${want} (${able.length} squads)`);
-    check(f1.every((q) => f0.find((b) => b.id === q.id).pos.join() === q.pos.join()), 'and moves nothing');
+    // a squad re-forms around its centre; one whose new tiles are taken steps to the nearest ground that fits
+    const stepped = f1.filter((q) => f0.find((b) => b.id === q.id).pos.join() !== q.pos.join());
+    check(stepped.every((q) => able.includes(q.id)), `and moves nothing else (${stepped.length} stepped aside for room)`);
+    check(await p.evaluate(() => { const sim = window.__ob.app.room.view.you.squads; return sim.every((q) => window.__ob.sim.onDeployGrid(window.__ob.app.room.view.you.seat, q.type, q.formation, q.pos)); }), 'every squad on whole tiles');
     await p.click('.ptools .pt-undo');
     await sleep(600);
-    check((await army()).every((q) => f0.find((b) => b.id === q.id).formation === q.formation), 'one undo puts every formation back');
+    const f2 = await army();
+    check(f2.every((q) => f0.find((b) => b.id === q.id).formation === q.formation), 'one undo puts every formation back');
+    check(f2.every((q) => f0.find((b) => b.id === q.id).pos.join() === q.pos.join()), 'and every squad that stepped aside back on its spot');
   }
 
   // ---- routes (T) and sync by speed
